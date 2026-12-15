@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-15
+
+- Fixed: assigning a device to a profile (or any other profile edit from the UI) could write invalid YAML
+  (`profiles:   -`, "sequence entries are not allowed here") when no comment line sat between `profiles:` and the
+  first profile. Profiles ending in a flow list such as `id: [..]` also gained one blank line per edit
+
 ## [1.1.1] - 2026-12-15
 
 - Fixed: the device page returned "Internal Server Error" for devices that report an empty configuration

@@ -81,6 +81,34 @@ def test_policy_edit_keeps_comments():
     assert pol.parse(out)["overrides"]["shellyplusi4-b8d61a000102"]["settings"] == {"input:1.type": "switch"}
 
 
+def test_assign_device_keeps_yaml_valid():
+    """Regression: no comment lines between 'profiles:' and the first entry gave 'profiles:   -' (invalid
+    YAML), and a profile ending in a flow list (id: [..]) gained one blank line per edit."""
+    from app import policy_edit as pe
+    text = (
+        "baseline:\n  ble.enable: false\n\n"
+        "# Profiles per device type\n"
+        "profiles:\n"
+        "  - name: Irrigation\n    match:\n      id: [shelly2pmg3-a, shelly2pmg3-b]\n\n"
+        "  - name: Wall Switch\n    match:\n      id: [shellyplus1-a, shellyplus1-b]\n"
+        "    settings:\n      input:*.type: switch\n    ignore:\n      - input:*.enable\n\n"
+        "  - name: Cover\n    match:\n      profile: cover\n    ignore: [wifi.ap.enable]\n"
+    )
+    for n in range(3):
+        doc = pe.load_doc(text)
+        pe.assign_devices(doc, "Wall Switch", [f"shellyplus1-new{n}"], [], set())
+        text = pe.dump_doc(doc)
+        pol.parse(text)
+        assert "profiles:\n  - name: Irrigation\n" in text
+        assert "id: [shelly2pmg3-a, shelly2pmg3-b]\n\n  - name: Wall Switch\n" in text
+    assert "devices: [shellyplus1-new0, shellyplus1-new1, shellyplus1-new2]\n" in text
+    doc = pe.load_doc(text)
+    pe.reorder_profiles(doc, ["Cover", "Wall Switch", "Irrigation"])
+    out = pe.dump_doc(doc)
+    pol.parse(out)
+    assert "\n\n\n" not in out
+
+
 def test_profiles_api_roundtrip():
     """Create, change, reorder and delete profiles without YAML. Comments stay, every change creates a
     backup, invalid input changes nothing."""
