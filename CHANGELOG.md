@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
 - **Notifications via ntfy or webhook** (#11). Settings has a new group "Notifications": an ntfy topic URL (with
   optional access token) and/or a webhook URL that receives JSON. Events: device offline (after
   `NOTIFY_OFFLINE_AFTER` failed syncs in a row, 2 by default) and back online, new device found, new deviation from
