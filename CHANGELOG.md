@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-15
+
+- Fixed: the device page returned "Internal Server Error" for devices that report an empty configuration
+  component (seen on Plus i4 Gen3 and 1 Mini Gen3). Sorting the settings no longer assumes every path has a dot
+
 ## [1.1.0] - 2026-11-27
 
 - Device settings: **"Static address…" in the Wi-Fi and Ethernet cards** opens the address change for this

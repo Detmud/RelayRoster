@@ -1000,6 +1000,9 @@ def test_device_settings_view():
         "wifi": {"ap": {"enable": False, "ssid": "S"}, "sta": {"ssid": "LAN", "enable": True}},
         "foo": {"alpha": 1, "enable": True}})["sections"]}
     assert first == {"input:0": "input:0.enable", "wifi": "wifi.sta.enable", "foo": "foo.enable"}, first
+    # An empty component is flattened to a path without a dot and must not break the sort (i4 Gen3, 1 Mini Gen3)
+    empty = {s["id"]: [f["path"] for f in s["fields"]] for s in dp.settings_view({"ui": {}, "sys": {"device": {"eco_mode": True}}})["sections"]}
+    assert empty == {"sys": ["sys.device.eco_mode"], "ui": ["ui"]}, empty
     # Readable names for findings and the peer comparison; synthetic paths have their own names
     assert dp.setting_label("switch:0.auto_off") == "Switch 0 · Auto off"
     assert dp.setting_label("firmware.peer") == "Firmware behind its type" and dp.setting_label("auth") == "Password protection"
