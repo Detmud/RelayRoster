@@ -293,8 +293,9 @@ def settings_view(config: dict[str, Any] | None, *, concrete: dict[str, tuple[An
     for sec in ordered:
         # "enable" first, then known fields in schema order, unknown ones afterwards alphabetically
         order = list(((SCHEMA.get(_comp_type(sec["id"])) or {}).get("fields") or {}).keys())
-        sec["fields"].sort(key=lambda f: (f["path"].split(".", 1)[1] != "enable",
-                                          order.index(f["path"].split(".", 1)[1]) if f["known"] else len(order),
+        # partition, not split: an empty component ({"ui": {}}) is flattened to the bare path "ui"
+        sec["fields"].sort(key=lambda f: (f["path"].partition(".")[2] != "enable",
+                                          order.index(f["path"].partition(".")[2]) if f["known"] else len(order),
                                           f["path"]))
     return {"sections": ordered, "info": info}
 

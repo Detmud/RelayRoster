@@ -12,6 +12,17 @@ All notable changes to this project are documented here. The format follows
   10 seconds are sent together, the first inventory and existing findings are not reported. "Send test
   notification" checks the URLs. Nothing is written to devices. See docs/configuration.md
 
+## [1.1.2] - 2026-12-15
+
+- Fixed: assigning a device to a profile (or any other profile edit from the UI) could write invalid YAML
+  (`profiles:   -`, "sequence entries are not allowed here") when no comment line sat between `profiles:` and the
+  first profile. Profiles ending in a flow list such as `id: [..]` also gained one blank line per edit
+
+## [1.1.1] - 2026-12-15
+
+- Fixed: the device page returned "Internal Server Error" for devices that report an empty configuration
+  component (seen on Plus i4 Gen3 and 1 Mini Gen3). Sorting the settings no longer assumes every path has a dot
+
 ## [1.1.0] - 2026-11-27
 
 - Device settings: **"Static address…" in the Wi-Fi and Ethernet cards** opens the address change for this

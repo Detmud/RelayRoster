@@ -166,7 +166,8 @@ def _set_first(parent: tuple[Any, Any] | None, c: Any, text: str) -> None:
         entry.append(None)
     entry[3] = toks or None
     if c.ca.comment and len(c.ca.comment) > 1:
-        c.ca.comment[1] = toks
+        # None, not []: ruamel emits an empty list as "profiles:   -" (invalid YAML)
+        c.ca.comment[1] = toks or None
     if not any(entry):
         parent[0].ca.items.pop(parent[1], None)
 
@@ -192,6 +193,15 @@ def _rebuild(c: Any, entries: list[tuple[Any, ...]], item_col: int | None = None
     keytok: dict[Any, Any] = {}   # own comment of a key with a block value
     cols: dict[Any, int] = {}
     tail = ""
+    pre: dict[Any, str] = {}      # list: lines ruamel stored before an entry (e.g. after a flow list `id: [..]`)
+    if not is_map:
+        for k in old:
+            entry = c.ca.items.get(k)
+            if entry and len(entry) > 1 and entry[1]:
+                pre[k] = "".join((" " * t.column if t.value.strip() else "") + t.value for t in entry[1])
+                entry[1] = None
+                if not any(entry):
+                    c.ca.items.pop(k, None)
     for i, k in enumerate(old):
         if _is_block(c[k]):
             if c.ca.items.get(k):
@@ -214,6 +224,8 @@ def _rebuild(c: Any, entries: list[tuple[Any, ...]], item_col: int | None = None
             tail = outer
     if old:
         leads[old[0]] = _get_first(parent) if not is_map else ""
+    for k, text in pre.items():
+        leads[k] = leads.get(k, "") + text
     # Column for new end-of-line comments: like the existing ones in this map
     default_col = max(set(cols.values()), key=list(cols.values()).count) if cols else None
     if before is not None:
