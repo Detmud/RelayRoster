@@ -379,6 +379,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         raw_dev = dev
         dev = {**dev, "mac": format_mac(dev.get("mac")), **type_fields(dev),
                "updates": row.get("updates"), "stale": row.get("stale"), "has_snapshot": row.get("has_snapshot"),
+               "sleeps": row.get("sleeps"), "battery": row.get("battery"),
                "profiles": row.get("profiles") or [], "caps": row.get("caps")}
         # Assignment: per profile, whether it applies via match, assignment or not at all
         assign = [{"name": p.get("name"), "via": pol.assignment(p, raw_dev)} for p in (policy_data or {}).get(

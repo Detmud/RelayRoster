@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import compare, devicepage, policy as pol
-from .models import format_mac, model_name, type_fields
+from .models import format_mac, model_name, power, type_fields
 from .store import Store
 
 
@@ -99,6 +99,7 @@ def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int) -
         for f in findings:
             all_findings.append({**f, "device_id": d["id"], "device_name": d.get("name")})
         snaps = store.snapshots(d["id"])
+        pw = power(d)
         rows.append({
             "id": d["id"],
             "name": d.get("name"),
@@ -118,7 +119,9 @@ def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int) -
             "restart_required": sys.get("restart_required"),
             "last_ok": d.get("last_ok"),
             "last_error": d.get("last_error"),
-            "stale": _stale(d, poll_minutes),
+            "stale": _stale(d, poll_minutes) and not pw["sleeps"],   # asleep is the normal state there
+            "sleeps": pw["sleeps"],
+            "battery": pw["battery"],
             "profiles": pol.matching_profiles(policy_data, d) if policy_data else [],
             "stacks": stacks(configs.get(d["id"]) or {}, status),
             "caps": caps(store, d["id"]),
@@ -215,7 +218,8 @@ def firmware_view(devices: list[dict[str, Any]], newest: dict[str, str]) -> list
             "stable_available": stable[-1] if stable else None,
             "uniform": len({m.get("ver") for m in members}) == 1,
             "devices": sorted(
-                [{"id": m["id"], "name": m["name"], "mac": m.get("mac"), "ver": m["ver"], "updates": m["updates"]}
+                [{"id": m["id"], "name": m["name"], "mac": m.get("mac"), "ver": m["ver"], "updates": m["updates"],
+                  "sleeps": m.get("sleeps", False)}
                  for m in members],
                 key=lambda x: compare.version_key(x["ver"]),
             ),

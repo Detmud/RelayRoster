@@ -447,6 +447,9 @@ async function loadOverview() {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const isDown = (d) => !!(d.last_error || d.stale);
+const BATTERY_LOW = 20;   // percent; Shelly battery devices report devicepower:0.battery.percent
+// Battery devices sleep with Wi-Fi off: "asleep" instead of offline, with the last time they answered
+const sleepTitle = (d) => `Battery device, wakes up only now and then${d.battery != null ? ` · battery ${d.battery}%` : ""} · last seen ${d.last_ok ? fmtTime(d.last_ok) : "never"}`;
 
 function setStat(id, n, sub, hotClass) {
   const el = $(id);
@@ -460,6 +463,7 @@ function attention(d) {
   const items = [];
   if (d.last_error) items.push({ rank: 0, html: badge("bad", "unreachable", d.last_error) });
   else if (d.stale) items.push({ rank: 1, html: badge("warn", "stale", `Last successful read ${fmtTime(d.last_ok)}`) });
+  if (d.battery != null && d.battery <= BATTERY_LOW) items.push({ rank: 1, html: badge("warn", `battery ${d.battery}%`, "Replace the battery soon") });
   if (d.findings) items.push({ rank: 2, html: badge("warn", plural(d.findings, "finding")) });
   if (d.updates?.stable) items.push({ rank: 3, html: badge("info", `update → ${d.updates.stable}`) });
   return items;
@@ -477,11 +481,11 @@ const ATTN_SORT = {
 let attnSort = { key: "issue", dir: "asc" };
 
 function renderDashboard(devs, peerDiffs, updates, down) {
-  const counts = { ok: 0, new: 0 };
+  const counts = { ok: 0, new: 0, asleep: 0 };
   devs.forEach((d) => { const k = statusKey(d); if (k in counts) counts[k] += 1; });
   const withFindings = devs.filter((d) => d.findings).length;
   const peerTypes = data.peers.filter((g) => g.diffs.length).length;
-  setStat("#cDevices", devs.length, devs.length ? [`${counts.ok} OK`, counts.new ? `${counts.new} new` : ""].filter(Boolean).join(" · ") : "Scan the network to start");
+  setStat("#cDevices", devs.length, devs.length ? [`${counts.ok} OK`, counts.asleep ? `${counts.asleep} asleep` : "", counts.new ? `${counts.new} new` : ""].filter(Boolean).join(" · ") : "Scan the network to start");
   setStat("#cFindings", data.findings.length, data.findings.length ? `on ${plural(withFindings, "device")}` : "All match the policy", "text-yellow");
   setStat("#cPeers", peerDiffs, peerDiffs ? `in ${plural(peerTypes, "device type")}` : "All consistent", "text-orange");
   setStat("#cUpdates", updates, updates ? "Stable available" : "All up to date", "text-blue");
@@ -570,5 +574,6 @@ function statusBadge(d) {
   if (d.last_error) return badge("bad", "error", d.last_error);
   if (!d.has_snapshot) return badge("neutral", "new");
   if (d.stale) return badge("warn", "stale", `Last successful read ${fmtTime(d.last_ok)}`);
+  if (d.sleeps) return badge("neutral", "asleep", sleepTitle(d));
   return badge("ok", "ok");
 }

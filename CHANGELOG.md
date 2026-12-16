@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Battery devices (Shelly Plus Smoke, Plus H&T, H&T Gen3)** are shown as "asleep" instead of unreachable. They
+  sleep with Wi-Fi off between wake-ups, so a sync almost never reaches them. RelayRoster keeps their last read,
+  shows "last seen" and the battery level (a warning at 20 % or less), sends no offline or back-online
+  notifications for them and does not write to them (rename, settings, password, restart, firmware, static
+  address, bulk changes). A battery device on external power (USB add-on) stays awake and counts like any other
+  device. Detection uses `devicepower:0` in the status, or the model for devices not read yet
+
 ## [1.2.0] - 2026-12-15
 
 - **Notifications via ntfy or webhook** (#11). Settings has a new group "Notifications": an ntfy topic URL (with
