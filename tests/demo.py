@@ -22,7 +22,7 @@ import uvicorn  # noqa: E402
 
 from app import discovery  # noqa: E402
 from app.main import create_app  # noqa: E402
-from fake_shelly import make_fleet  # noqa: E402
+from fake_shelly import FakeShelly, base_config, make_fleet  # noqa: E402
 from test_core import make_settings  # noqa: E402
 
 
@@ -44,9 +44,15 @@ if __name__ == "__main__":
     port = int(args[0]) if args else 8746
     tmp = tempfile.mkdtemp(prefix="relayroster-demo-")
     fleet = make_fleet(stacks=True)
+    # Battery smoke detector: answers during the first scan (button pressed), then sleeps
+    smoke = FakeShelly("shellyplussmoke-a0a3b3000401", "PlusSmoke", "SNSN-0031Z", "1.7.1",
+                       base_config("Hallway Smoke", **{"smoke:0": {"id": 0, "name": None}}), password="secret-pw")
+    smoke.battery, smoke.fleet, smoke.host = 15, fleet, "192.168.10.60"
+    fleet.devices[smoke.host] = smoke
     cfg = make_settings(tmp, shelly_password="secret-pw")
     app = create_app(cfg, transport=fleet.transport(), autostart=False)
     asyncio.run(app.state.collector.run(scan=True))
+    fleet.move(smoke, None)
     if slow:
         cfg.scan_networks = ["192.168.0.0/16", "10.0.0.0/8"]
         app.state.collector.plan = discovery.plan_targets(cfg.scan_networks, [])

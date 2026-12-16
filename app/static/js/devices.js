@@ -8,8 +8,8 @@ const FILTERS = { type: "#fApp", status: "#fStatus", address: "#fAddress", findi
 const VIEW_DEFAULT = { q: "", sort: "name", dir: "asc", type: "", status: "", address: "", findings: "", firmware: "", auth: "", stack: "" };
 let view = { ...VIEW_DEFAULT };
 
-const statusKey = (d) => d.last_error ? "error" : !d.has_snapshot ? "new" : d.stale ? "stale" : "ok";
-const STATUS_RANK = { error: 0, stale: 1, new: 2, ok: 3 };
+const statusKey = (d) => d.last_error ? "error" : !d.has_snapshot ? "new" : d.stale ? "stale" : d.sleeps ? "asleep" : "ok";
+const STATUS_RANK = { error: 0, stale: 1, new: 2, asleep: 3, ok: 4 };
 
 function ipKey(host) {
   const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host || "");
@@ -461,7 +461,7 @@ function diffVal(v) {
   return s.includes("\n") || s.length > 60 ? `<pre class="rr-json">${esc(s)}</pre>` : `<span class="rr-val">${esc(s)}</span>`;
 }
 
-const fwOffers = () => data.devices.filter((d) => d.updates?.stable);
+const fwOffers = () => data.devices.filter((d) => d.updates?.stable && !d.sleeps);   // battery devices: not from here
 const fwDisabledHint = () => `<span class="text-secondary small">Turn on firmware updates in <a href="#settings">Settings</a>.</span>`;
 const fwBtn = (attr, label, cls = "btn-sm") => allowFirmware
   ? `<button class="btn ${cls} btn-primary" type="button" ${attr} data-stop>${ICON.download}${esc(label)}</button>`
@@ -479,7 +479,7 @@ function renderFirmware() {
     return;
   }
   $("#fwList").innerHTML = data.firmware.map((g) => {
-    const n = g.devices.filter((d) => d.updates?.stable).length;
+    const n = g.devices.filter((d) => d.updates?.stable && !d.sleeps).length;
     return `<div class="card">
     <div class="card-header">
       <div><h3 class="card-title">${esc(g.model_name || g.app)}${groupStackBadges(g.devices)}</h3><div class="text-secondary small font-monospace">${esc(g.model || "")}</div></div>
@@ -497,7 +497,7 @@ function renderFirmware() {
         <td class="font-monospace small">${esc(d.ver || "–")}${d.ver !== g.newest_installed ? ` ${badge("warn", "older")}` : ""}</td>
         <td class="font-monospace small">${esc(d.updates?.stable || "–")}</td>
         <td class="font-monospace small text-secondary">${esc(d.updates?.beta || "–")}</td>
-        <td class="text-end">${d.updates?.stable ? fwBtn(`data-fw-open="dev:${esc(d.id)}"`, "Update") : ""}</td></tr>`).join("")}
+        <td class="text-end">${d.updates?.stable && !d.sleeps ? fwBtn(`data-fw-open="dev:${esc(d.id)}"`, "Update") : ""}</td></tr>`).join("")}
       </tbody></table></div></div>`;
   }).join("");
 }

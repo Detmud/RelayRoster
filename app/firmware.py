@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from .devicepage import moving_covers
+from .models import SLEEPS_NOTE, sleeps
 from .shelly import FIRMWARE_STAGES, RpcError, ShellyClient, WriteBlocked
 from .store import now_iso
 
@@ -210,6 +211,8 @@ class FirmwareUpdater:
         if not dev:
             raise FirmwareError("Device is no longer known to RelayRoster")
         item.host = dev["host"]
+        if sleeps(dev):
+            raise FirmwareError(SLEEPS_NOTE)
 
         def fail(msg: str) -> FirmwareError:
             store.add_audit(item.device_id, "firmware", item.old, item.target, False, msg)

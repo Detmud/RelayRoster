@@ -127,6 +127,86 @@ def test_offline_after_n_syncs_and_back_online():
         assert inbox.requests == [], "no online without offline before"
 
 
+SMOKE = "shellyplussmoke-a0a3b3000401"
+SMOKE_HOST = "192.168.10.60"
+
+
+def add_smoke(fleet, battery: int = 87) -> FakeShelly:
+    dev = FakeShelly(SMOKE, "PlusSmoke", "SNSN-0031Z", "1.7.1",
+                     base_config("Hallway Smoke", **{"smoke:0": {"id": 0, "name": None}}))
+    dev.battery = battery
+    dev.fleet = fleet
+    fleet.devices[SMOKE_HOST] = dev
+    dev.host = SMOKE_HOST
+    return dev
+
+
+def test_sleeping_battery_device_is_never_offline():
+    with tempfile.TemporaryDirectory() as tmp:
+        fleet, inbox = make_fleet(), Inbox()
+        smoke = add_smoke(fleet, battery=15)
+        col = collector(fleet, tmp, inbox, notify_offline_after=1)
+        sync(col, scan=True)                       # caught awake once (button pressed)
+        assert col.store.device(SMOKE)
+        errors_before = col.state.last_summary["errors"]   # the fleet has a device without password (Fountain)
+        fleet.move(smoke, None)                    # asleep: Wi-Fi off
+        for _ in range(3):
+            sync(col)
+        assert inbox.events("offline") == [], "a sleeping smoke detector is not offline"
+        dev = col.store.device(SMOKE)
+        assert dev["last_error"] is None, "asleep is not an error"
+        assert col.state.last_summary["errors"] == errors_before, "asleep does not count as a failed read"
+        state = col.store.get_meta("notify:state")
+        assert SMOKE not in state["offline"] and SMOKE not in state["fails"]
+
+        # The overview shows it as asleep with the battery level, not as stale
+        from app import report
+        row = next(r for r in report.build(col.store, None, 5)["devices"] if r["id"] == SMOKE)
+        assert row["sleeps"] is True and row["battery"] == 15 and row["stale"] is False
+
+        # Read now: a hint instead of a timeout message
+        res = asyncio.run(col.poll_device(SMOKE))
+        assert res["ok"] is False and "asleep" in res["error"]
+
+        fleet.move(smoke, SMOKE_HOST)              # awake again: no "back online" either
+        sync(col)
+        assert inbox.events("online") == []
+
+
+def test_battery_device_on_external_power_counts_normally():
+    with tempfile.TemporaryDirectory() as tmp:
+        fleet, inbox = make_fleet(), Inbox()
+        smoke = add_smoke(fleet)
+        smoke.external_power = True
+        col = collector(fleet, tmp, inbox, notify_offline_after=1)
+        sync(col, scan=True)
+        fleet.move(smoke, None)
+        sync(col)
+        assert [e["device_id"] for e in inbox.events("offline")] == [SMOKE]
+
+
+def test_no_writes_to_sleeping_battery_devices():
+    from app.collector import AuthError, ConfigInvalid, RebootError
+    with tempfile.TemporaryDirectory() as tmp:
+        fleet, inbox = make_fleet(), Inbox()
+        smoke = add_smoke(fleet)
+        col = collector(fleet, tmp, inbox, shelly_password="secret-pw")
+        sync(col, scan=True)
+        smoke.calls.clear()
+        for call, err in ((lambda: col.rename(SMOKE, "Smoke Hall"), RenameError),
+                          (lambda: col.set_config(SMOKE, {"sys.device.name": "Smoke Hall"}), ConfigInvalid),
+                          (lambda: col.reboot(SMOKE), RebootError),
+                          (lambda: col.set_auth(SMOKE), AuthError)):
+            try:
+                asyncio.run(call())
+            except err as exc:
+                assert "Battery device" in str(exc)
+            else:
+                raise AssertionError(f"{err.__name__} expected")
+        assert smoke.calls == [] and smoke.writes == [] and smoke.config_writes == [], "nothing sent to the device"
+        assert col.store.audit(SMOKE) == [], "a refused write is no failed write (no write_failed notification)"
+
+
 def test_new_device_from_scan():
     with tempfile.TemporaryDirectory() as tmp:
         fleet, inbox = make_fleet(), Inbox()
