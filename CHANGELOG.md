@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
 - **New devices wait for approval** (#12). A newly found device is read, but not checked against the policy, not
   compared, not part of bulk changes and never written to until you approve it. The Devices page has the tabs
   "Waiting" and "Ignored", the dashboard says when something waits. Approve and ignore work for one or many devices.
