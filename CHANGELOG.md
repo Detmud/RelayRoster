@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Battery devices (Shelly Plus Smoke, Plus H&T, H&T Gen3)** are shown as "asleep" instead of unreachable. They
+  sleep with Wi-Fi off between wake-ups, so a sync almost never reaches them. RelayRoster keeps their last read,
+  shows "last seen" and the battery level (a warning at 20 % or less), sends no offline or back-online
+  notifications for them and does not write to them (rename, settings, password, restart, firmware, static
+  address, bulk changes). A battery device on external power (USB add-on) stays awake and counts like any other
+  device. Detection uses `devicepower:0` in the status, or the model for devices not read yet
+
 ## [1.4.0] - 2026-12-22
 
 - **New devices wait for approval** (#12). A newly found device is read, but not checked against the policy, not
@@ -17,12 +24,6 @@ All notable changes to this project are documented here. The format follows
   the waiting devices
 - API: `/api/overview` has `waiting`, `ignored` and `approval_queue`; new `POST /api/approval`; write calls for a
   device that is not approved answer 409. Webhook events `new_device` carry `waiting`
-- **Battery devices (Shelly Plus Smoke, Plus H&T, H&T Gen3)** are shown as "asleep" instead of unreachable. They
-  sleep with Wi-Fi off between wake-ups, so a sync almost never reaches them. RelayRoster keeps their last read,
-  shows "last seen" and the battery level (a warning at 20 % or less), sends no offline or back-online
-  notifications for them and does not write to them (rename, settings, password, restart, firmware, static
-  address, bulk changes). A battery device on external power (USB add-on) stays awake and counts like any other
-  device. Detection uses `devicepower:0` in the status, or the model for devices not read yet
 
 ## [1.3.0] - 2026-12-22
 
