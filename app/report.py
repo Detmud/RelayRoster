@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import compare, devicepage, policy as pol
-from .models import format_mac, model_name, power, type_fields
-from .store import Store
+from .models import format_mac, model_name, power, sleeps, type_fields
+from .store import WAITING, Store
 
 
 def _latest_configs(store: Store, devices: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -151,6 +151,12 @@ def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int,
             "names_unknown": names_unknown, "stale_rules": stale, "not_applicable": not_applicable}
 
 
+def on_battery(dev: dict[str, Any]) -> bool:
+    """Runs on battery right now, so it sleeps most of the time. No guided setup for it.
+    Same detection as everywhere else (`models.sleeps`): devicepower:0 in the status, else the model table."""
+    return sleeps(dev)
+
+
 def queue_rows(store: Store, approval: str, poll_minutes: int) -> list[dict[str, Any]]:
     """Devices waiting for approval or ignored: what is needed to recognise them. They are in no other list.
     Battery devices (`sleeps`) only get Approve and Ignore, never a guided setup: RelayRoster does not write to them."""
@@ -161,6 +167,7 @@ def queue_rows(store: Store, approval: str, poll_minutes: int) -> list[dict[str,
         "first_seen": d.get("first_seen"), "last_seen": d.get("last_seen"), "last_ok": d.get("last_ok"),
         "last_error": d.get("last_error"), "has_snapshot": bool(d.get("last_snapshot")),
         **_power_fields(d, poll_minutes),
+        "can_setup": approval == WAITING and not on_battery(d),
     } for d in store.all_devices() if d["approval"] == approval]
 
 

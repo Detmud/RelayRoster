@@ -18,6 +18,7 @@ from .apply import ApplyRunner
 from .firmware import FirmwareUpdater, _starting_update
 from .models import SLEEPS_NOTE, sleeps
 from .notify import Notifier
+from .setup import SetupRunner
 from .shelly import RpcError, ShellyClient, WriteBlocked, clean_name, content_hash
 from .store import APPROVED, IGNORED, WAITING, Store, now_iso
 
@@ -116,6 +117,7 @@ class Collector:
         self.firmware = FirmwareUpdater(self)
         self.apply = ApplyRunner(self)    # apply profile, bulk change
         self.address = AddressMover(self)   # static address from the address plan
+        self.setup = SetupRunner(self)      # guided setup of a waiting device
         self.notifier = Notifier(store, settings, transport=notify_transport)   # ntfy / webhook
         self._unreachable: set[str] = set()   # last read of these devices got no answer (for "offline")
         self._release_queue()
@@ -657,6 +659,7 @@ class Collector:
             self._task = asyncio.create_task(self.loop())
 
     async def stop(self) -> None:
+        await self.setup.stop()
         await self.firmware.stop()
         await self.apply.stop()
         await self.address.stop()

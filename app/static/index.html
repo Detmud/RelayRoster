@@ -14,6 +14,7 @@
   <script src="static/app.js" defer></script>
   <script src="static/js/devices.js" defer></script>
   <script src="static/js/approval.js" defer></script>
+  <script src="static/js/setup.js" defer></script>
   <script src="static/js/firmware.js" defer></script>
   <script src="static/js/header.js" defer></script>
   <script src="static/js/device.js" defer></script>
@@ -523,6 +524,24 @@
       <button class="btn btn-outline-danger d-none" type="button" id="applyStop">Stop after current device</button>
       <button class="btn" data-close type="button" id="applyClose">Cancel</button>
       <button class="btn btn-primary" type="button" id="applyStart">Write</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="setupDlg" class="rr-dialog rr-dialog-wide">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title" id="setupTitle">Set up device</h3>
+        <div class="text-secondary small" id="setupSub"></div>
+      </div>
+    </div>
+    <div class="card-body rr-dialog-body" id="setupBody"></div>
+    <div class="card-footer d-flex gap-2 justify-content-end flex-wrap">
+      <span id="setupSummary" class="me-auto text-secondary small align-self-center"></span>
+      <button class="btn d-none" type="button" id="setupSkip">Skip the update</button>
+      <button class="btn" data-close type="button" id="setupClose">Cancel</button>
+      <button class="btn btn-primary" type="button" id="setupStart">Set up and approve</button>
     </div>
   </div>
 </dialog>

@@ -22,7 +22,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import address as addressmod, apply as applymod, compare, devicepage, policy as pol, policy_edit as pe, profiles_view, report, writable
+from . import address as addressmod, apply as applymod, compare, devicepage, policy as pol, policy_edit as pe, profiles_view, report, setup as setupmod, writable
 from .auth import COOKIE, FLOW_COOKIE, FLOW_MAX_AGE, MAX_AGE, Auth
 from .collector import Collector, ConfigError, ConfigInvalid, RebootError, RenameError
 from .config import Settings, settings as default_settings
@@ -297,6 +297,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
             "sidebar_folded": cfg.sidebar_folded,
             "firmware_job": _job_summary(),
             "apply_job": _apply_summary(),
+            "setup_job": collector.setup.job.view() if collector.setup.job else None,
         }
 
     def _address_summary() -> dict[str, Any] | None:
@@ -373,6 +374,8 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         unknown = [i for i in device_ids if not store.device(i)]
         if unknown:
             raise HTTPException(404, f"Unknown device {unknown[0]}")
+        if collector.setup.busy_with(device_ids):
+            raise HTTPException(409, "This device is being set up, wait until this has finished")
         if action == "restore" and not cfg.approval_queue:
             action = "approve"      # without the queue there is no waiting
         return {"changed": store.set_approval(action, device_ids)}
@@ -403,7 +406,8 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         dev = {**dev, "mac": format_mac(dev.get("mac")), **type_fields(dev),
                "updates": row.get("updates"), "stale": row.get("stale"), "has_snapshot": row.get("has_snapshot"),
                "sleeps": row.get("sleeps"), "battery": row.get("battery"),
-               "profiles": row.get("profiles") or [], "caps": row.get("caps")}
+               "profiles": row.get("profiles") or [], "caps": row.get("caps"),
+               "can_setup": raw_dev["approval"] == WAITING and not report.on_battery(raw_dev)}
         # Assignment: per profile, whether it applies via match, assignment or not at all
         assign = [{"name": p.get("name"), "via": pol.assignment(p, raw_dev)} for p in (policy_data or {}).get(
             "profiles") or []]
@@ -584,6 +588,58 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
     @app.post("/api/address/job/cancel", dependencies=[Depends(auth), Depends(csrf)])
     def address_cancel() -> dict[str, Any]:
         return {"cancelled": collector.address.cancel()}
+
+    # ---- Guided setup of a waiting device -----------------------------------------------
+
+    @app.post("/api/devices/{device_id}/setup/plan", dependencies=[Depends(auth), Depends(csrf)])
+    async def setup_plan(device_id: str, ip: str | None = Body(None, embed=True),
+                         read: bool = Body(True, embed=True)) -> dict[str, Any]:
+        """Reads the device and suggests every step. Writes nothing."""
+        policy_data, errors = load_policy()
+        if errors or not policy_data:
+            raise HTTPException(409, "The policy is invalid, fix it first.")
+        try:
+            return await setupmod.plan(collector, policy_data, device_id, (ip or "").strip() or None, read)
+        except KeyError:
+            raise HTTPException(404, "Unknown device") from None
+        except setupmod.SetupError as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    @app.post("/api/devices/{device_id}/setup", status_code=202, dependencies=[Depends(auth), Depends(csrf)])
+    async def setup_start(device_id: str, phase: str = Body(..., embed=True),
+                          changes: dict[str, Any] | None = Body(None, embed=True),
+                          password: bool = Body(False, embed=True), ip: str | None = Body(None, embed=True),
+                          restart: bool = Body(False, embed=True)) -> JSONResponse:
+        """phase firmware: update, the device keeps waiting. phase apply: the selected steps, then approved.
+        Every step needs its own write switch, as outside the setup."""
+        if phase == "firmware":
+            firmware_allowed()
+        elif phase == "apply":
+            if changes:
+                config_allowed()
+            if password:
+                set_password_allowed()
+                if not cfg.shelly_password:
+                    raise HTTPException(422, "Set the device password in Settings first")
+            if ip:
+                address_allowed()
+        else:
+            raise HTTPException(422, f"Unknown phase '{phase}'")
+        try:
+            job = (collector.setup.start_firmware(device_id) if phase == "firmware"
+                   else collector.setup.start_apply(device_id, changes, password, ip, restart and cfg.allow_reboot))
+        except KeyError:
+            raise HTTPException(404, "Unknown device") from None
+        except ConfigInvalid as exc:
+            return JSONResponse({"detail": "; ".join(f"{k}: {v}" for k, v in exc.errors.items())}, status_code=422)
+        except setupmod.SetupError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return JSONResponse({"job": job.view()}, status_code=202)
+
+    @app.get("/api/setup/job", dependencies=[Depends(auth)])
+    def setup_job() -> dict[str, Any]:
+        job = collector.setup.job
+        return {"job": job.view() if job else None}
 
     # ---- Restart ------------------------------------------------------------------------
 

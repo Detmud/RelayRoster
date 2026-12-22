@@ -67,6 +67,15 @@ Needs at least two devices with a stable update available.
 - [ ] All updated devices report the new version, Activity entry per device
 - [ ] Switch "Allow firmware updates" off again
 
+## 9. Guided setup
+Needs a device that is waiting for approval ("Remove from RelayRoster" and a new scan bring a known one back), a policy
+with an address plan and the switches for the steps to test.
+- [ ] Devices → Waiting → "Set up…": with a stable update offered, the firmware screen comes first
+- [ ] After the update the device is read again and the settings appear without reopening the dialog
+- [ ] Values marked "Fleet" match the other devices of the type; deselect one, it is not written
+- [ ] "Set up and approve": the device is approved, has the password and answers at the new address
+- [ ] Unplug a device during the setup: the step fails, the device keeps waiting, "Try again" works once it is back
+
 ## Wrap-up
 - [ ] Export Activity as CSV, the entries match the steps
 - [ ] Set the switches in Settings to the state you want to keep

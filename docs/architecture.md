@@ -42,6 +42,10 @@ findings, comparison, firmware and bulk change never see the others; `Store.all_
 addresses in use. Everything that writes to a device looks it up with `Store.managed()`, which raises `NotApproved`
 (HTTP 409) for a device that is not approved. New write functions must do the same.
 
+The guided setup (`app/setup.py`) runs the existing firmware, apply and address jobs for one waiting device.
+`Store.managed()` lets it through only inside `setup_access(device_id)`, a context variable: it covers the task of the
+setup and the jobs it starts, not other requests, and never an ignored device.
+
 ## Frontend
 
 Tabler admin layout with a sidebar (`#sidebar`). Pages are `<div id="tab-<name>" class="rr-tab">`; title and
@@ -57,7 +61,7 @@ All asset and API paths are relative (`static/`, `api/`), so the app also works 
 
 ## Important API endpoints
 
-`/api/state`, `/auth/login|callback`, `/api/overview`, `/api/approval`, `/api/devices/{id}`, `/api/refresh?scan=`, `/api/scan/cancel`,
+`/api/state`, `/auth/login|callback`, `/api/overview`, `/api/approval`, `/api/devices/{id}/setup`, `/api/setup/job`, `/api/devices/{id}`, `/api/refresh?scan=`, `/api/scan/cancel`,
 `/api/devices/{id}/name`, `/api/devices/{id}/reboot`, `/api/devices/{id}/config[/preview]`, `/api/names/plan|apply`,
 `/api/firmware/update|job|job/cancel`, `/api/snapshots/{id}/diff|download`, `/api/backup.zip`, `/api/policy`,
 `/api/profiles[/{name}]|preview|order`, `/api/devices/{id}/override`, `/api/apply[/preview]`, `/api/apply/job[/cancel]`,
