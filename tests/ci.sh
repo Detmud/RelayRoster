@@ -46,6 +46,9 @@ step "test_notify.py"
 step "test_approval.py"
 "$PY" tests/test_approval.py
 
+step "test_setup.py"
+"$PY" tests/test_setup.py
+
 step "test_oidc.py"
 "$PY" tests/test_oidc.py
 

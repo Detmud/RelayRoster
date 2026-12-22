@@ -6,7 +6,7 @@ from typing import Any
 
 from . import compare, devicepage, policy as pol
 from .models import format_mac, model_name, type_fields
-from .store import Store
+from .store import WAITING, Store
 
 
 def _latest_configs(store: Store, devices: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -148,6 +148,12 @@ def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int,
             "names_unknown": names_unknown, "stale_rules": stale, "not_applicable": not_applicable}
 
 
+def on_battery(dev: dict[str, Any]) -> bool:
+    """Runs on battery right now, so it sleeps most of the time. No guided setup for it."""
+    return any(k.startswith("devicepower:") and not ((v or {}).get("external") or {}).get("present")
+               for k, v in (dev.get("status") or {}).items())
+
+
 def queue_rows(store: Store, approval: str, poll_minutes: int) -> list[dict[str, Any]]:
     """Devices waiting for approval or ignored: what is needed to recognise them. They are in no other list."""
     return [{
@@ -156,6 +162,7 @@ def queue_rows(store: Store, approval: str, poll_minutes: int) -> list[dict[str,
         "profile": d.get("profile"), "ver": d.get("ver"), "auth_en": d.get("auth_en"),
         "first_seen": d.get("first_seen"), "last_seen": d.get("last_seen"), "last_ok": d.get("last_ok"),
         "last_error": d.get("last_error"), "stale": _stale(d, poll_minutes), "has_snapshot": bool(d.get("last_snapshot")),
+        "can_setup": approval == WAITING and not on_battery(d),
     } for d in store.all_devices() if d["approval"] == approval]
 
 

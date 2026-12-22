@@ -14,6 +14,7 @@ reaches the network. Each write function has its own switch in **Settings**, all
 | Allow setting device passwords | `Shelly.SetAuth`, only to set a password on devices that have none |
 
 A switch only covers approved devices: a device that is waiting for approval or ignored is never written to.
+The only exception is the guided setup, which you start and confirm for one waiting device; it needs the same switches.
 
 The test suite checks every request sent to the simulated devices against these rules. Every write action is
 recorded in the audit log (page Activity).
@@ -54,6 +55,13 @@ read, reads the device back, stores a snapshot and writes the audit log (page Ac
   device after another, never next to a firmware or apply job; moving shutters are skipped. There is no rollback:
   a device that does not come back is reported with both addresses. Everything that addresses the device by IP
   needs the new address afterwards.
+- **Guided setup** ("Set up…" on a waiting device): firmware (stable) with its own confirmation, then after reading the
+  device again name and settings, device password and static address with a second one. It uses the functions above,
+  one after the other, with their checks and audit entries. Values come from the policy first; where it says nothing,
+  from what all approved devices of the type have in common (at least two devices, marked as "Fleet", written to the
+  device only). Values the fleet does not agree on and values that depend on the wiring (swapped or inverted inputs
+  and directions) are not selected. A step whose switch is off is left out. If a step fails, the following ones do not
+  start and the device keeps waiting; there is no rollback.
 - **Set device password**: rolls the password from Settings out to devices that have none.
 
 Shellies without a device password can be controlled by anyone in the same network. The UI marks them as "open";

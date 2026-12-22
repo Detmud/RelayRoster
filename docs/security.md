@@ -12,7 +12,7 @@
   without CORS permission.
 - Write functions are locked behind their switches; without the switch the endpoints answer 403.
 - A device that is waiting for approval or ignored is never written to, whatever the switches say; the endpoints answer
-  409. Waiting devices are read, with the device password if they ask for one (digest auth, never in plain text).
+  409. Only the guided setup, started and confirmed for that one waiting device, may write to it, with the same switches. Waiting devices are read, with the device password if they ask for one (digest auth, never in plain text).
 - Container: read-only root file system, `cap_drop: ALL`, `no-new-privileges`, own user (UID 10003).
 - "Remove from RelayRoster" only deletes RelayRoster's own records of a device, never anything on the device.
 
