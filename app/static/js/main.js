@@ -12,7 +12,7 @@ const PAGES = {
   peers: { pre: "Checks", title: "Peer comparison", sub: "Device types whose devices differ from each other, without any policy. Highlighted values differ from the majority. Settings without effect (e.g. <code>cloud.server</code> with cloud off) do not count, see <code>peer_depends</code>. Device-specific paths are listed under <code>peer_ignore</code>; paths in <code>ignore</code> of a profile or override do not count for its devices." },
   firmware: { pre: "Checks", title: "Firmware", sub: "Installed version per device, grouped by type. \"Stable available\" is reported by the device itself." },
   backups: { pre: "Tools", title: "Backups", sub: "RelayRoster stores a snapshot on every change: configuration, scripts with code, schedules, webhooks and KVS. A firmware update alone does not count as a change." },
-  activity: { pre: "System", title: "Activity", sync: false, sub: "Everything RelayRoster wrote: names, firmware, restarts, settings, passwords, plus changes to Settings and the policy. Newest first." },
+  activity: { pre: "System", title: "Activity", sync: false, sub: "Everything RelayRoster wrote: names, firmware, restarts, settings, passwords, plus approvals and changes to Settings and the policy. Newest first." },
   bulk: { pre: "Tools", title: "Bulk change", sub: "Set one setting on many devices at once, e.g. the NTP server for all devices. Preview first; devices without the setting are left alone." },
   policy: { pre: "Target state", title: "Policy", sync: false, sub: "The target state for all devices: a baseline, profiles per function and overrides per device, stored in <code>/data/policy.yaml</code> with comments kept. Changes here only affect the comparison, never a device." },
   settings: { pre: "System", title: "Settings", sync: false, sub: "Stored in <code>/data</code> and applied immediately, no restart. Environment variables only provide the defaults." },
@@ -50,7 +50,7 @@ function showPage(name, push = false) {
     document.title = `${p.title} · RelayRoster`;
   }
   if (name === "settings" && !settingsLoaded) loadSettings().catch((e) => showError(e.message));
-  const hash = name === "devices" ? viewToHash() : name === "device" || (name === "policy" && location.hash.startsWith("#policy/"))
+  const hash = name === "devices" ? (deviceTab() ? `#devices/${deviceTab()}` : viewToHash()) : name === "device" || (name === "policy" && location.hash.startsWith("#policy/"))
     ? location.hash : `#${name}`;
   if (location.hash !== hash) history[push ? "pushState" : "replaceState"](null, "", hash);
   if (changed && push) window.scrollTo(0, 0);
@@ -88,6 +88,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ev.preventDefault();
     // Policy in the menu: always the rules list, also from an open profile or the YAML editor
     if (a.dataset.page === "policy" && location.hash !== "#policy") { history.pushState(null, "", "#policy"); prof.edit = null; }
+    if (a.dataset.page === "devices" && deviceTab()) { history.pushState(null, "", viewToHash()); renderDevices(); }
     showPage(a.dataset.page, true);
   }));
   $("#navToggle").addEventListener("click", () => setNav(!$("#sidebarMenu").classList.contains("show")));

@@ -270,7 +270,7 @@ document.addEventListener("click", (ev) => {
 
 // ---- Zustand ---------------------------------------------------------------------------------
 
-let data = { devices: [], findings: [], peers: [], firmware: [], policy_errors: [] };
+let data = { devices: [], waiting: [], ignored: [], findings: [], peers: [], firmware: [], policy_errors: [] };
 let driftKind = "";
 let wasRunning = false;
 let lastFound = -1;
@@ -481,7 +481,9 @@ function renderDashboard(devs, peerDiffs, updates, down) {
   devs.forEach((d) => { const k = statusKey(d); if (k in counts) counts[k] += 1; });
   const withFindings = devs.filter((d) => d.findings).length;
   const peerTypes = data.peers.filter((g) => g.diffs.length).length;
-  setStat("#cDevices", devs.length, devs.length ? [`${counts.ok} OK`, counts.new ? `${counts.new} new` : ""].filter(Boolean).join(" · ") : "Scan the network to start");
+  setStat("#cDevices", devs.length, devs.length ? [`${counts.ok} OK`, counts.new ? `${counts.new} new` : ""].filter(Boolean).join(" · ")
+    : data.waiting?.length ? `${data.waiting.length} waiting for approval` : "Scan the network to start");
+  renderWaitingHint();
   setStat("#cFindings", data.findings.length, data.findings.length ? `on ${plural(withFindings, "device")}` : "All match the policy", "text-yellow");
   setStat("#cPeers", peerDiffs, peerDiffs ? `in ${plural(peerTypes, "device type")}` : "All consistent", "text-orange");
   setStat("#cUpdates", updates, updates ? "Stable available" : "All up to date", "text-blue");

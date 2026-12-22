@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **New devices wait for approval** (#12). A newly found device is read, but not checked against the policy, not
+  compared, not part of bulk changes and never written to until you approve it. The Devices page has the tabs
+  "Waiting" and "Ignored", the dashboard says when something waits. Approve and ignore work for one or many devices.
+  An ignored device stays ignored after a scan, also with a new address or ID, and can be brought back. "Remove
+  from RelayRoster" makes a device wait again when the next scan finds it
+- The queue is a new setting, "New devices wait for approval" (`APPROVAL_QUEUE`), **on by default**. Devices known
+  before the update count as approved; on an empty installation everything found waits. Switching it off approves
+  the waiting devices
+- API: `/api/overview` has `waiting`, `ignored` and `approval_queue`; new `POST /api/approval`; write calls for a
+  device that is not approved answer 409. Webhook events `new_device` carry `waiting`
+
 ## [1.3.0] - 2026-12-22
 
 - Device page: the cards "Findings" and "Differs from its type" are now one card **"Deviations"** with one row per

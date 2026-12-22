@@ -102,7 +102,7 @@ function viewFromParams(params) {
 
 function loadView() {
   const h = location.hash.slice(1);
-  if (h.startsWith("devices")) {
+  if (h.startsWith("devices") && !h.startsWith("devices/")) {   // the tabs Waiting and Ignored have no filters
     const i = h.indexOf("?");
     return viewFromParams(new URLSearchParams(i >= 0 ? h.slice(i + 1) : ""));
   }
@@ -115,7 +115,7 @@ function loadView() {
 
 function saveView() {
   const hash = viewToHash();
-  if (currentPage === "devices" && location.hash !== hash) {
+  if (currentPage === "devices" && !deviceTab() && location.hash !== hash) {
     history.replaceState(null, "", hash);
   }
   try { localStorage.setItem("relayroster.devview", hash.split("?")[1] || ""); } catch { /* egal */ }
@@ -176,12 +176,17 @@ function setView(patch) {
 }
 
 function renderDevices() {
+  renderDeviceTabs();
   fillTypeFilter();
   syncViewControls();
   const total = data.devices.length;
   const rows = sortedDevices(data.devices.filter(matches));
   const filtered = viewIsFiltered();
   show($("#devEmpty"), total === 0);
+  const nWaiting = (data.waiting || []).length;
+  $("#devEmptyWaiting a").textContent = `${plural(nWaiting, "device")} waiting for approval`;
+  show($("#devEmptyWaiting"), nWaiting > 0);
+  show($("#devEmptyScan"), nWaiting === 0);
   show($("#devNoMatch"), total > 0 && rows.length === 0);
   show($("#devReset"), filtered);
   // Bulk change takes the devices shown along; say how many, so the button is more than the entry in the menu

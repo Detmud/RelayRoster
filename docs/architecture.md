@@ -17,7 +17,7 @@ app/
   shelly.py            RPC client with allow list (is_read_only, is_rename_call, is_firmware_call, is_reboot_call, …)
   writable.py          Allow list for editing: fields per component, SetConfig methods, value checks, building calls
   discovery.py         HTTP scan (GET /shelly), target planning, at most /16 per network
-  store.py             SQLite: devices, snapshots, audit, meta
+  store.py             SQLite: devices (with approval state), snapshots, audit, meta
   policy.py            Parse and validate the policy, evaluate rules, address plan, naming plan
   policy_edit.py       Change profiles and overrides in policy.yaml (ruamel.yaml round trip, backups)
   profiles_view.py     Policy page (baseline, profiles): counters, suggestions, live preview
@@ -35,6 +35,13 @@ tests/
 tools/fetch_vendor.py  Downloads Tabler CSS from npm and checks the SHA-256
 ```
 
+## Approval queue
+
+`devices.approval` is `approved`, `waiting` or `ignored`. `Store.devices()` returns the approved devices only, so
+findings, comparison, firmware and bulk change never see the others; `Store.all_devices()` returns everything, e.g. for
+addresses in use. Everything that writes to a device looks it up with `Store.managed()`, which raises `NotApproved`
+(HTTP 409) for a device that is not approved. New write functions must do the same.
+
 ## Frontend
 
 Tabler admin layout with a sidebar (`#sidebar`). Pages are `<div id="tab-<name>" class="rr-tab">`; title and
@@ -50,7 +57,7 @@ All asset and API paths are relative (`static/`, `api/`), so the app also works 
 
 ## Important API endpoints
 
-`/api/state`, `/auth/login|callback`, `/api/overview`, `/api/devices/{id}`, `/api/refresh?scan=`, `/api/scan/cancel`,
+`/api/state`, `/auth/login|callback`, `/api/overview`, `/api/approval`, `/api/devices/{id}`, `/api/refresh?scan=`, `/api/scan/cancel`,
 `/api/devices/{id}/name`, `/api/devices/{id}/reboot`, `/api/devices/{id}/config[/preview]`, `/api/names/plan|apply`,
 `/api/firmware/update|job|job/cancel`, `/api/snapshots/{id}/diff|download`, `/api/backup.zip`, `/api/policy`,
 `/api/profiles[/{name}]|preview|order`, `/api/devices/{id}/override`, `/api/apply[/preview]`, `/api/apply/job[/cancel]`,
