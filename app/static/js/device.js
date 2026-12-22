@@ -91,8 +91,9 @@ function deviceSub(d) {
 
 function deviceActions(d) {
   // Actions only if the device has the method according to Shelly.ListMethods (unknown = offer)
-  const fwUpd = d.caps?.update === false || isPending(d) ? null : d.updates?.stable;
-  const canReboot = d.caps?.reboot !== false && !isPending(d);
+  // Battery devices sleep: RelayRoster does not write to them (the backend refuses as well)
+  const fwUpd = d.caps?.update === false || isPending(d) || d.sleeps ? null : d.updates?.stable;
+  const canReboot = d.caps?.reboot !== false && !isPending(d) && !d.sleeps;
   const desk = "d-none d-md-inline-flex";
   const web = `http://${esc(d.host)}/`;
   const menuFw = !fwUpd ? ""
@@ -178,7 +179,8 @@ function devOverview(b) {
     dgItem("Status", statusBadge(d)),
     dgItem("Firmware", `<span class="font-monospace">${esc(d.ver)}</span>${fwUpd ? ` ${badge("info", `→ ${fwUpd}`, "Stable update available")}` : ""}`),
     dgItem("Uptime", esc(fmtUptime(d.status?.sys?.uptime))),
-    dgItem("Last read", timeHtml(d.last_ok)),
+    dgItem(d.sleeps ? "Last seen" : "Last read", timeHtml(d.last_ok)),
+    d.sleeps || d.battery != null ? dgItem("Power", `${d.battery != null ? `Battery ${esc(d.battery)}%${d.battery <= BATTERY_LOW ? ` ${badge("warn", "low")}` : ""}` : "Battery"}${d.sleeps ? `<span class="rr-sub">Sleeps between wake-ups, so syncs rarely reach it. Press its button to wake it, then read it again.</span>` : `<span class="rr-sub">External power, stays awake</span>`}`) : "",
     dgItem("Password", d.auth_en ? badge("ok", "set") : badge("bad", "none")),
     d.last_error ? dgItem("Error", `<span class="text-red">${esc(d.last_error)}</span>`) : "",
   ]);
@@ -367,7 +369,7 @@ function devSettings(b) {
     const needs = [...new Set(idle.map((f) => f.needs))].join("; ");
     const flag = "";   // status is in the list on the left and in the "Enabled" row, not in the header
     const notes = sec.fields.filter((f) => f.policy && !f.policy.ok || f.peer).length;
-    const editable = !isPending(b.device) && sec.fields.some((f) => f.editable) && offersSet(sec.id);
+    const editable = !isPending(b.device) && !b.device.sleeps && sec.fields.some((f) => f.editable) && offersSet(sec.id);
     const editing = editable && allowConfig && cfgEdit.open.has(sec.id);
     const row = editing ? settingEditRow : settingRow;
     const edit = !editable ? ""
@@ -376,7 +378,7 @@ function devSettings(b) {
     // Wi-Fi and Ethernet addresses are not edited here (lockout risk) but through the address job, which checks
     // the device at its new address; keeping the current address turns DHCP into a static one
     const mode = sec.fields.find((f) => f.path === (sec.id === "wifi" ? "wifi.sta.ipv4mode" : `${sec.id}.ipv4mode`));
-    const addr = isPending(b.device) ? "" : sec.id === "eth" || (sec.id === "wifi" && sec.fields.some((f) => f.path.startsWith("wifi.sta.")))
+    const addr = isPending(b.device) || b.device.sleeps ? "" : sec.id === "eth" || (sec.id === "wifi" && sec.fields.some((f) => f.path.startsWith("wifi.sta.")))
       ? `<button class="btn btn-sm" type="button" data-addr-open="${esc(b.device.id)}" title="${mode?.value === "static" ? "Change the static address" : "Switch from DHCP to a static address"}">Static address…</button>` : "";
     const drafts = sec.fields.filter((f) => cfgHas(f.path)).length;
     return { id: sec.id, title: sec.title, notes, state: sec.enabled, drafts, html: `<div class="card${editing ? " rr-editing" : ""}" data-cfg-card="${esc(sec.id)}">
@@ -399,7 +401,9 @@ function devSettings(b) {
         `<div class="mt-2 font-monospace small">${esc(sc.name)} ${sc.enable ? badge("ok", "enabled") : badge("neutral", "off")}</div><pre class="rr-json mt-1">${esc(sc.code)}</pre>`).join("")}</details>` : ""}
       <details class="mt-2"><summary class="text-secondary">Raw configuration (Shelly.GetConfig)</summary><pre class="rr-json mt-2">${esc(cfg ? JSON.stringify(cfg, null, 2) : "–")}</pre></details>
     </div>`;
-  const intro = isPending(b.device) ? `Read only, from the backup of ${esc(fmtTime(taken))}. Settings can be changed once the device is approved.`
+  const intro = b.device.sleeps
+    ? `Read only, from the backup of ${esc(fmtTime(taken))}. This battery device sleeps with Wi-Fi off, so RelayRoster does not write to it. Change settings in the Shelly app or the device web UI while it is awake.`
+    : isPending(b.device) ? `Read only, from the backup of ${esc(fmtTime(taken))}. Settings can be changed once the device is approved.`
     : allowConfig
     ? `From the backup of ${esc(fmtTime(taken))}. „Edit“ collects changes as a draft; nothing is written before you review and confirm them.`
     : `Read only, from the backup of ${esc(fmtTime(taken))}. To change settings here, turn on <a href="#settings">Allow config changes</a> in Settings.`;
@@ -543,7 +547,7 @@ function devBackups(b) {
       <td>${timeLongHtml(s.taken_at)}${i === 0 ? ` ${badge("ok", "current")}` : ""}</td>
       <td class="font-monospace small">${esc(s.ver || "–")}</td>
       <td class="text-secondary">${timeLongHtml(s.confirmed_at)}</td>
-      <td class="text-end text-nowrap">${i < b.snapshots.length - 1 ? `<button class="btn btn-sm" data-diff="${s.id}" type="button">Changes</button> ` : ""}${i > 0 && allowConfig && !isPending(b.device) ? `<button class="btn btn-sm" data-restore="${s.id}" data-when="${esc(fmtTime(s.taken_at))}" type="button" title="Write the configuration of this backup back to the device (preview first)">Restore…</button> ` : ""}<a class="btn btn-sm" href="api/snapshots/${s.id}/download">${ICON.download}JSON</a></td>
+      <td class="text-end text-nowrap">${i < b.snapshots.length - 1 ? `<button class="btn btn-sm" data-diff="${s.id}" type="button">Changes</button> ` : ""}${i > 0 && allowConfig && !isPending(b.device) && !b.device.sleeps ? `<button class="btn btn-sm" data-restore="${s.id}" data-when="${esc(fmtTime(s.taken_at))}" type="button" title="Write the configuration of this backup back to the device (preview first)">Restore…</button> ` : ""}<a class="btn btn-sm" href="api/snapshots/${s.id}/download">${ICON.download}JSON</a></td>
     </tr><tr class="d-none" id="diff-${s.id}"><td colspan="4"></td></tr>`).join(""))}</div>`;
 }
 

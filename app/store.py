@@ -230,9 +230,11 @@ class Store:
             self.db.commit()
         return snap_id, changed
 
-    def record_error(self, device_id: str, error: str) -> None:
+    def record_error(self, device_id: str, error: str | None) -> None:
+        """None clears the error (a sleeping battery device that did not answer is not an error)."""
         with self._lock:
-            self.db.execute("UPDATE devices SET last_error=? WHERE id=?", (error[:500], device_id))
+            self.db.execute("UPDATE devices SET last_error=? WHERE id=?",
+                            (error[:500] if error else None, device_id))
             self.db.commit()
 
     def forget_device(self, device_id: str) -> bool:

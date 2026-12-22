@@ -67,7 +67,9 @@ function renderQueue(tab, rows) {
 }
 
 function queueStatus(d) {
-  const read = d.last_error || !d.has_snapshot || d.stale ? statusBadge(d) : badge("ok", "read", `Last read ${fmtTime(d.last_ok)}`);
+  const read = d.last_error || !d.has_snapshot || d.stale || d.sleeps ? statusBadge(d) : badge("ok", "read", `Last read ${fmtTime(d.last_ok)}`);
+  // Battery devices: only Approve or Ignore. RelayRoster never writes to them, so no password hint either
+  if (d.sleeps) return `${read} ${badge("neutral", "battery", "Battery device: approve or ignore it. RelayRoster reads it when it is awake and never writes to it")}`;
   return `${read}${d.auth_en ? "" : ` ${badge("neutral", "open", "No device password set")}`}`;
 }
 
@@ -122,7 +124,8 @@ function pendingBanner(d) {
     : data.approval_queue === false ? "" : `<button class="btn btn-sm" type="button" data-dev-approval="restore">Back to waiting</button>`;
   return `<div class="alert alert-info"><div class="d-flex gap-2 flex-wrap align-items-center">
     <div class="flex-fill"><div class="fw-bold">${waiting ? "Waiting for approval" : "Ignored"}</div>
-      <div>${waiting ? "RelayRoster reads this device, but writes nothing to it. The deviations below show what the policy would report."
+      <div>${waiting && d.sleeps ? "Battery device: approve it to list it with the fleet, or ignore it. RelayRoster reads it when it is awake and never writes to it, also after approval."
+    : waiting ? "RelayRoster reads this device, but writes nothing to it. The deviations below show what the policy would report."
     : "RelayRoster no longer reads this device and writes nothing to it. The data is from the last read."}</div></div>
     <div class="btn-list">${second}<button class="btn btn-sm${d.can_setup ? "" : " btn-primary"}" type="button" data-dev-approval="approve">Approve</button>${d.can_setup
     ? `<button class="btn btn-sm btn-primary" type="button" data-setup="${esc(d.id)}">Set up…</button>` : ""}</div></div></div>`;

@@ -51,7 +51,7 @@ function renderFwJobBar(job) {
 }
 
 function openFwDialog(scope) {
-  const all = data.devices.filter((d) => d.updates?.stable || d.updates?.beta);
+  const all = data.devices.filter((d) => (d.updates?.stable || d.updates?.beta) && !d.sleeps);
   fwSelection = scope === "all" ? all.filter((d) => d.updates?.stable)
     : scope.startsWith("app:") ? all.filter((d) => d.app === scope.slice(4) && d.updates?.stable)
     : all.filter((d) => d.id === scope.slice(4));

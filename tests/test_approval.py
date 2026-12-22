@@ -73,6 +73,27 @@ def test_on_by_default_and_everything_waits_on_an_empty_installation():
         assert app.state.store.latest_snapshot(I4C)["data"]["config"]
 
 
+def test_battery_device_waits_as_asleep_and_stays_read_only_after_approval():
+    from test_notify import SMOKE, add_smoke
+    with tempfile.TemporaryDirectory() as tmp:
+        fleet = make_fleet()
+        smoke = add_smoke(fleet, battery=40)
+        fleet, app, c = make(tmp, fleet=fleet, **WRITES)
+        sync(app, scan=True)                   # caught awake once
+        fleet.move(smoke, None)                # asleep
+        sync(app)
+        row = next(d for d in c.get("/api/overview").json()["waiting"] if d["id"] == SMOKE)
+        assert row["sleeps"] is True and row["battery"] == 40 and row["stale"] is False and row["last_error"] is None
+        assert row["can_setup"] is False, "no guided setup for battery devices"
+        assert c.get(f"/api/devices/{SMOKE}").json()["device"]["can_setup"] is False
+        # Only Approve and Ignore: after approval it is listed, but still never written to
+        assert act(c, "approve", SMOKE) == [SMOKE]
+        ov = c.get("/api/overview").json()
+        assert next(d for d in ov["devices"] if d["id"] == SMOKE)["sleeps"] is True
+        r = c.post(f"/api/devices/{SMOKE}/reboot")
+        assert r.status_code >= 400 and "Battery device" in r.text
+
+
 def test_existing_database_counts_as_approved():
     with tempfile.TemporaryDirectory() as tmp:
         _, app, _ = make(tmp, approval_queue=False)

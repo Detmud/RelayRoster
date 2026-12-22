@@ -16,6 +16,7 @@ from .config import Settings
 from .address import AddressMover
 from .apply import ApplyRunner
 from .firmware import FirmwareUpdater, _starting_update
+from .models import SLEEPS_NOTE, sleeps
 from .notify import Notifier
 from .setup import SetupRunner
 from .shelly import RpcError, ShellyClient, WriteBlocked, clean_name, content_hash
@@ -203,7 +204,8 @@ class Collector:
                             ok, changed = await self._poll_one(http, dev)
                         summary["polled"] += 1
                         summary["changed"] += int(changed)
-                        summary["errors"] += int(not ok)
+                        asleep = not ok and dev["id"] in self._unreachable and sleeps(dev)
+                        summary["errors"] += int(not ok and not asleep)
                         results[dev["id"]] = dev["id"] not in self._unreachable   # answered
                         st.done += 1
 
@@ -257,6 +259,11 @@ class Collector:
             msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             if isinstance(exc, httpx.TransportError):   # no answer at all; an RPC error means it is online
                 self._unreachable.add(dev["id"])
+                if sleeps(dev):
+                    # battery device asleep: the normal case, not an error. It keeps its last read
+                    self.store.record_error(dev["id"], None)
+                    log.debug("%s (%s) is asleep", dev["id"], dev["host"])
+                    return False, False
             self.store.record_error(dev["id"], msg)
             log.warning("%s (%s): %s", dev["id"], dev["host"], msg)
             return False, False
@@ -301,8 +308,10 @@ class Collector:
             raise KeyError(device_id)
         async with self._http() as http:
             ok, changed = await self._poll_one(http, dev)
-        return {"ok": ok, "changed": changed,
-                "error": None if ok else (self.store.device(device_id) or {}).get("last_error")}
+        error = None if ok else (self.store.device(device_id) or {}).get("last_error")
+        if not ok and not error and sleeps(dev):
+            error = "The device is asleep. Press its button to wake it, then read it again."
+        return {"ok": ok, "changed": changed, "error": error}
 
     async def _read_methods(self, client: ShellyClient, device_id: str, ver: str | None) -> None:
         """Read Shelly.ListMethods once per firmware version. Errors leave the capabilities unknown."""
@@ -334,6 +343,8 @@ class Collector:
         if not dev:
             raise KeyError(device_id)
         name = clean_name(new_name)            # ValueError for an invalid name, before any network access
+        if sleeps(dev):
+            raise RenameError(SLEEPS_NOTE)
         old = dev.get("name")
         if old == name:
             return {"ok": True, "changed": False, "old": old, "new": name, "restart_required": False}
@@ -381,6 +392,8 @@ class Collector:
             raise AuthError("Set the device password in Settings first.")
         if dev.get("auth_en"):
             return {"ok": True, "changed": False}
+        if sleeps(dev):
+            raise AuthError(SLEEPS_NOTE)
 
         def fail(msg: str) -> AuthError:
             self.store.add_audit(device_id, "auth", None, None, False, msg)
@@ -422,6 +435,8 @@ class Collector:
             raise KeyError(device_id)
         if not isinstance(changes, dict) or not changes:
             raise ConfigInvalid({"": "No changes"})
+        if sleeps(dev):
+            raise ConfigInvalid({str(p): SLEEPS_NOTE for p in changes})
         snap = self.store.latest_snapshot(device_id)
         flat = compare.flatten(((snap or {}).get("data") or {}).get("config") or {})
         errors: dict[str, str] = {}
@@ -554,6 +569,8 @@ class Collector:
         dev = self.store.managed(device_id)
         if not dev:
             raise KeyError(device_id)
+        if sleeps(dev):
+            raise RebootError(SLEEPS_NOTE)
 
         def fail(msg: str) -> RebootError:
             self.store.add_audit(device_id, "reboot", None, None, False, msg)

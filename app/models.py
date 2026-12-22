@@ -82,16 +82,49 @@ APPS: dict[str, DeviceKind] = {
     "PlusI4": ("i4", "", "", 2),                      # Shelly Plus i4
     "PlusPlugS": ("Plug", "", "S", 2),                # Shelly Plus Plug S
     "PlusPMMini": ("PM", "Mini", "", 2),              # Shelly Plus PM Mini
+    "PlusHT": ("H&T", "", "", 2),                     # Shelly Plus H&T
+    "PlusSmoke": ("Smoke", "", "", 2),                # Shelly Plus Smoke
     "Mini1G3": ("1", "Mini", "", 3),                  # Shelly 1 Mini Gen3
     "Mini1PMG3": ("1PM", "Mini", "", 3),              # Shelly 1PM Mini Gen3
     "S1G3": ("1", "", "", 3),                         # Shelly 1 Gen3
     "S1PMG3": ("1PM", "", "", 3),                     # Shelly 1PM Gen3
     "S2PMG3": ("2PM", "", "", 3),                     # Shelly 2PM Gen3
     "I4G3": ("i4", "", "", 3),                        # Shelly i4 Gen3
+    "HTG3": ("H&T", "", "", 3),                       # Shelly H&T Gen3
     "S1G4": ("1", "", "", 4),                         # Shelly 1 Gen4
     "S1PMG4": ("1PM", "", "", 4),                     # Shelly 1PM Gen4
     "S2PMG4": ("2PM", "", "", 4),                     # Shelly 2PM Gen4
 }
+
+
+# Battery devices sleep between wake-ups with Wi-Fi off, so a sync almost never reaches them. Order numbers and
+# firmware families for devices that have not been read yet; once read, `devicepower:0` in the status decides.
+BATTERY_MODELS = frozenset({"SNSN-0013A", "SNSN-0031Z", "S3SN-0U12A"})
+BATTERY_APPS = frozenset({"PlusHT", "PlusSmoke", "HTG3"})
+
+SLEEPS_NOTE = ("Battery device: it sleeps with Wi-Fi off and RelayRoster does not write to it. "
+               "Change it in the Shelly app or its web UI while it is awake.")
+
+
+def power(d: dict[str, Any]) -> dict[str, Any]:
+    """Power supply of a device row from the store: `sleeps` (battery device that is asleep between wake-ups)
+    and `battery` (percent, None if unknown).
+
+    Shelly battery devices report `devicepower:0` with `battery.percent` and `external.present`. On external power
+    (USB add-on of the Plus H&T) they stay awake and are treated like any other device.
+    """
+    status = d.get("status") or {}
+    dp = status.get("devicepower:0") if isinstance(status, dict) else None
+    if isinstance(dp, dict):
+        pct = (dp.get("battery") or {}).get("percent")
+        external = (dp.get("external") or {}).get("present") is True
+        return {"sleeps": not external, "battery": pct if isinstance(pct, (int, float)) else None}
+    model, app = (d.get("model") or "").upper(), d.get("app") or ""
+    return {"sleeps": model in BATTERY_MODELS or app in BATTERY_APPS, "battery": None}
+
+
+def sleeps(d: dict[str, Any] | None) -> bool:
+    return bool(d) and power(d)["sleeps"]
 
 
 def _fallback(app: str) -> tuple[str, int | None]:

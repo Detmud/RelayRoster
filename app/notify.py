@@ -2,7 +2,8 @@
 
 Events:
 - ``offline`` / ``online``: a device failed ``notify_offline_after`` syncs in a row; back online is only sent after
-  offline was sent (against flapping Wi-Fi and restarts during firmware updates)
+  offline was sent (against flapping Wi-Fi and restarts during firmware updates). Battery devices that sleep
+  (``models.sleeps``) never count as offline
 - ``new_device``: a scan found a device with an unknown ID and MAC. The first inventory (empty database) is not sent.
 - ``drift``: a finding (policy, firmware, naming plan, …) that the previous sync did not have. The first sync after
   start or after enabling only records the state.
@@ -22,6 +23,7 @@ from typing import Any, Iterable
 import httpx
 
 from .config import Settings
+from .models import sleeps
 from .store import Store, now_iso
 from .version import VERSION
 
@@ -146,6 +148,11 @@ class Notifier:
 
         for dev_id, ok in results.items():
             dev = devices.get(dev_id) or {"id": dev_id}
+            if sleeps(dev):
+                # battery devices are asleep almost all the time: never offline, and no "back online" either
+                fails.pop(dev_id, None)
+                offline.discard(dev_id)
+                continue
             base = {"device_id": dev_id, "device_name": dev.get("name"), "host": dev.get("host")}
             if ok:
                 fails.pop(dev_id, None)

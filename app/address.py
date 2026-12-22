@@ -32,6 +32,7 @@ import httpx
 
 from . import policy as pol
 from .firmware import _starting_update
+from .models import SLEEPS_NOTE, sleeps
 from .shelly import RpcError, ShellyClient, WriteBlocked
 from .store import now_iso
 
@@ -253,6 +254,8 @@ class AddressMover:
         def text(exc: Exception) -> str:
             return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
+        if sleeps(dev):
+            raise AddressError(SLEEPS_NOTE)
         item.status = "checking"
         taken = next((d["id"] for d in store.all_devices() if d["host"] == target and d["id"] != item.device_id), None)
         if taken:

@@ -405,6 +405,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         raw_dev = dev
         dev = {**dev, "mac": format_mac(dev.get("mac")), **type_fields(dev),
                "updates": row.get("updates"), "stale": row.get("stale"), "has_snapshot": row.get("has_snapshot"),
+               "sleeps": row.get("sleeps"), "battery": row.get("battery"),
                "profiles": row.get("profiles") or [], "caps": row.get("caps"),
                "can_setup": raw_dev["approval"] == WAITING and not report.on_battery(raw_dev)}
         # Assignment: per profile, whether it applies via match, assignment or not at all

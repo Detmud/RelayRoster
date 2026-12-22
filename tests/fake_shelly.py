@@ -61,6 +61,8 @@ class FakeShelly:
         self.config_error: str | None = None     # *.SetConfig fails with this message (e.g. shutter moving)
         self.config_ignore: set[str] = set()     # the device does not take these paths (read-back fails)
         self.cover_status: dict[str, dict[str, Any]] = {}   # additions to the cover status per component
+        self.battery: int | None = None          # battery device (devicepower:0) with this charge in percent
+        self.external_power = False              # battery device on external power (USB add-on): stays awake
         self._pending_ver: str | None = None
 
     @property
@@ -99,6 +101,9 @@ class FakeShelly:
                              "voltage": 231.4, "current": 0.0, "pos_control": True, "current_pos": 100,
                              "last_direction": "open", "temperature": {"tC": 38.2, "tF": 100.8},
                              **self.cover_status.get(comp, {})}
+        if self.battery is not None:
+            out["devicepower:0"] = {"id": 0, "battery": {"V": 2.9, "percent": self.battery},
+                                    "external": {"present": self.external_power}}
         # Matter/Zigbee: enabled also means connected in the fake fleet
         if "zigbee" in self.config:
             out["zigbee"] = {"network_state": "joined" if self.config["zigbee"].get("enable") else "not_configured"}
