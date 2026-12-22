@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Guided setup for a waiting device** (#12). "Set up…" on the tab "Waiting" and on the device page brings a new device
+  in line in one go: stable firmware first (confirmed on its own, the device is read again afterwards), then name and
+  settings, device password and static address. Values come from the policy; where it says nothing, the value all
+  approved devices of the same type share is suggested (at least two devices). Every step and value can be left out,
+  every step needs its write switch. The device is approved once all selected steps succeeded, otherwise it keeps
+  waiting and the next try leaves out what is already in place. Not offered for devices running on battery
+- API: new `POST /api/devices/{id}/setup/plan`, `POST /api/devices/{id}/setup` and `GET /api/setup/job`; waiting devices
+  carry `can_setup`
+
 ## [1.4.0] - 2026-12-22
 
 - **New devices wait for approval** (#12). A newly found device is read, but not checked against the policy, not

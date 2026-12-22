@@ -5,8 +5,10 @@ import json
 import logging
 import sqlite3
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (
@@ -64,6 +66,21 @@ def now_iso() -> str:
 
 class NotApproved(RuntimeError):
     """Write action on a device that is waiting for approval or ignored. The message is meant for the UI."""
+
+
+# Device the current task is setting up (app/setup.py). A context variable, so the access covers this task and the jobs
+# it starts, but no request or other job running at the same time.
+_setup_device: ContextVar[str | None] = ContextVar("relayroster_setup_device", default=None)
+
+
+@contextmanager
+def setup_access(device_id: str) -> Iterator[None]:
+    """Lets the guided setup write to this one waiting device before it is approved."""
+    token = _setup_device.set(device_id)
+    try:
+        yield
+    finally:
+        _setup_device.reset(token)
 
 
 APPROVED, WAITING, IGNORED = "approved", "waiting", "ignored"
@@ -237,8 +254,11 @@ class Store:
         return [self._device_row(r) for r in rows]
 
     def managed(self, device_id: str) -> dict[str, Any] | None:
-        """Like device(), for everything that writes to a device: NotApproved unless it is approved."""
+        """Like device(), for everything that writes to a device: NotApproved unless it is approved or
+        the guided setup is working on it (setup_access)."""
         d = self.device(device_id)
+        if d and d["approval"] == WAITING and _setup_device.get() == device_id:
+            return d
         if d and d["approval"] != APPROVED:
             state = "is waiting for approval" if d["approval"] == WAITING else "is ignored"
             raise NotApproved(f"{d.get('name') or device_id} {state}. Approve it first, see Devices.")

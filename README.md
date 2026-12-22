@@ -16,7 +16,8 @@ where they deviate from the state you want, or from each other. Everything stays
 ## Features
 
 - **Inventory**: all devices with model, firmware, address, Wi-Fi signal and reachability
-- **Approval queue**: new devices wait until you approve or ignore them, nothing is written to them before
+- **Approval queue**: new devices wait until you approve or ignore them, nothing is written to them before. The guided
+  setup brings a new device in line with the policy and the rest of the fleet in one go
 - **Drift detection**: compare every device against a target policy you define in YAML or in the UI
 - **Peer comparison**: spot devices that are configured differently from others of the same type
 - **Backups**: versioned configuration snapshots with diff, download and restore

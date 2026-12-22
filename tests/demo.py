@@ -44,15 +44,14 @@ if __name__ == "__main__":
     port = int(args[0]) if args else 8746
     tmp = tempfile.mkdtemp(prefix="relayroster-demo-")
     fleet = make_fleet(stacks=True)
-    cfg = make_settings(tmp, shelly_password="secret-pw")
+    cfg = make_settings(tmp, shelly_password="secret-pw", approval_queue=True)
     app = create_app(cfg, transport=fleet.transport(), autostart=False)
-    cfg.approval_queue = True
     asyncio.run(app.state.collector.run(scan=True))
     # Approval queue: the fleet is approved, two devices still wait and one is ignored
     ids = {d["host"]: d["id"] for d in app.state.store.all_devices()}
     queue = [ids["192.168.10.23"], ids["192.168.10.32"]]
-    app.state.store.set_approval("ignore", [ids["192.168.10.22"]])
-    app.state.store.set_approval("approve", [i for h, i in ids.items() if i not in queue and h != "192.168.10.22"])
+    app.state.store.set_approval("ignore", [ids["192.168.10.51"]])
+    app.state.store.set_approval("approve", [i for h, i in ids.items() if i not in queue and h != "192.168.10.51"])
     if slow:
         cfg.scan_networks = ["192.168.0.0/16", "10.0.0.0/8"]
         app.state.collector.plan = discovery.plan_targets(cfg.scan_networks, [])
@@ -62,6 +61,12 @@ if __name__ == "__main__":
     fleet.devices["192.168.10.31"].beta = "2.2.2-beta2"
     app.state.collector.firmware.poll_s = 1.0
     app.state.collector.reboot_poll_s = 1.0   # restart: short check intervals for the demo
+    # Guided setup of the waiting i4: firmware first, then a value from the policy and one the other two i4 share
+    fleet.devices["192.168.10.23"].stable = "1.8.0"
+    fleet.devices["192.168.10.23"].config["sys"]["location"]["tz"] = "UTC"
+    for host in ("192.168.10.21", "192.168.10.22"):
+        fleet.devices[host].config["sys"]["device"]["eco_mode"] = True
+    app.state.collector.address.poll_s = 1.0
     # Peer comparison: cloud off, different servers -> does not count, listed under "hidden"
     for n, host in enumerate(("192.168.10.21", "192.168.10.22", "192.168.10.23")):
         fleet.devices[host].config["cloud"] = {"enable": False, "server": f"shelly-{n + 11}-eu.shelly.cloud:6022/jrpc"}

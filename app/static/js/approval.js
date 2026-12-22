@@ -54,7 +54,7 @@ function renderQueue(tab, rows) {
     <div class="table-responsive"><table class="table table-vcenter card-table table-hover" data-rr-sort="queue-${tab}">
       <thead><tr><th class="w-1"><input class="form-check-input" type="checkbox" id="queueAll" aria-label="Select all"></th>
         <th>Device</th><th>Type</th><th data-type="ip">Address</th><th data-type="version">Firmware</th>
-        <th>${waiting ? "Found" : "Last seen"}</th>${waiting ? "<th>Status</th>" : ""}</tr></thead>
+        <th>${waiting ? "Found" : "Last seen"}</th>${waiting ? `<th>Status</th><th class="w-1"></th>` : ""}</tr></thead>
       <tbody>${rows.map((d) => `<tr class="cursor-pointer" data-id="${esc(d.id)}">
         <td data-stop><input class="form-check-input" type="checkbox" data-queue-id="${esc(d.id)}"${sel.has(d.id) ? " checked" : ""} aria-label="Select ${esc(d.name || d.id)}"></td>
         <td data-sort="${esc(d.name || d.id)}"><div class="fw-bold">${devLink(d.id, d.name || "(no name)")}</div><span class="rr-sub" title="${esc(d.id)}">${esc(d.mac || d.id)}</span></td>
@@ -62,7 +62,7 @@ function renderQueue(tab, rows) {
         <td class="text-nowrap"><a class="font-monospace small" href="http://${esc(d.host)}/" target="_blank" rel="noopener noreferrer" data-stop>${esc(d.host)}</a></td>
         <td class="font-monospace small">${esc(d.ver || "–")}</td>
         <td class="text-nowrap">${agoHtml(d[time])}</td>
-        ${waiting ? `<td>${queueStatus(d)}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
+        ${waiting ? `<td>${queueStatus(d)}</td><td data-stop>${d.can_setup ? `<button class="btn btn-sm" type="button" data-setup="${esc(d.id)}">Set up…</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
   updateQueueButtons(tab, rows);
 }
 
@@ -124,7 +124,8 @@ function pendingBanner(d) {
     <div class="flex-fill"><div class="fw-bold">${waiting ? "Waiting for approval" : "Ignored"}</div>
       <div>${waiting ? "RelayRoster reads this device, but writes nothing to it. The deviations below show what the policy would report."
     : "RelayRoster no longer reads this device and writes nothing to it. The data is from the last read."}</div></div>
-    <div class="btn-list">${second}<button class="btn btn-sm btn-primary" type="button" data-dev-approval="approve">Approve</button></div></div></div>`;
+    <div class="btn-list">${second}<button class="btn btn-sm${d.can_setup ? "" : " btn-primary"}" type="button" data-dev-approval="approve">Approve</button>${d.can_setup
+    ? `<button class="btn btn-sm btn-primary" type="button" data-setup="${esc(d.id)}">Set up…</button>` : ""}</div></div></div>`;
 }
 
 document.addEventListener("DOMContentLoaded", () => {
