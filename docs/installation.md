@@ -25,6 +25,9 @@ Open `http://<host>:8746`. The first scan of a /24 takes a few seconds; the menu
 starts another one. Networks, device password and everything else can also be changed later under **Settings**,
 without a restart.
 
+Everything the scan finds waits for your approval first: open **Devices → Waiting** and approve the devices RelayRoster
+should manage. If you do not want this step, turn off "New devices wait for approval" in Settings.
+
 > [!WARNING]
 > **This setup has no sign-in.** Anyone who can reach port 8746 can see your devices and use every write function
 > you switch on in Settings: firmware updates, restarts, configuration changes, device passwords. That is fine for a

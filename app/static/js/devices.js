@@ -102,7 +102,7 @@ function viewFromParams(params) {
 
 function loadView() {
   const h = location.hash.slice(1);
-  if (h.startsWith("devices")) {
+  if (h.startsWith("devices") && !h.startsWith("devices/")) {   // the tabs Waiting and Ignored have no filters
     const i = h.indexOf("?");
     return viewFromParams(new URLSearchParams(i >= 0 ? h.slice(i + 1) : ""));
   }
@@ -115,7 +115,7 @@ function loadView() {
 
 function saveView() {
   const hash = viewToHash();
-  if (currentPage === "devices" && location.hash !== hash) {
+  if (currentPage === "devices" && !deviceTab() && location.hash !== hash) {
     history.replaceState(null, "", hash);
   }
   try { localStorage.setItem("relayroster.devview", hash.split("?")[1] || ""); } catch { /* egal */ }
@@ -176,12 +176,17 @@ function setView(patch) {
 }
 
 function renderDevices() {
+  renderDeviceTabs();
   fillTypeFilter();
   syncViewControls();
   const total = data.devices.length;
   const rows = sortedDevices(data.devices.filter(matches));
   const filtered = viewIsFiltered();
   show($("#devEmpty"), total === 0);
+  const nWaiting = (data.waiting || []).length;
+  $("#devEmptyWaiting a").textContent = `${plural(nWaiting, "device")} waiting for approval`;
+  show($("#devEmptyWaiting"), nWaiting > 0);
+  show($("#devEmptyScan"), nWaiting === 0);
   show($("#devNoMatch"), total > 0 && rows.length === 0);
   show($("#devReset"), filtered);
   // Bulk change takes the devices shown along; say how many, so the button is more than the entry in the menu
@@ -339,7 +344,7 @@ function peerHiddenBlock(g, cols) {
     ${settingCell(r, r.note)}
     ${g.devices.map((d) => `<td>${valHtml(r.values[d.id])}</td>`).join("")}</tr>`).join("");
   return `<details class="rr-peer-more border-top">
-      <summary class="card-body py-2 text-secondary small">${hs.length} difference${hs.length === 1 ? "" : "s"} hidden (setting has no effect or cannot be changed)</summary>
+      <summary class="card-body py-2 text-secondary small">${hs.length} difference${hs.length === 1 ? "" : "s"} hidden (setting has no effect, cannot be changed or does not exist on older firmware)</summary>
       <div class="table-responsive"><table class="table table-vcenter card-table rr-hidden">
       <thead><tr><th>Setting</th>${cols}</tr></thead><tbody>${rows}</tbody></table></div>
     </details>`;
@@ -349,7 +354,7 @@ function peerHiddenBlock(g, cols) {
 const peerFixTargets = (r) => r.outliers.filter((id) => r.values[id] !== "__missing__");
 // Buttons per difference: only for settings RelayRoster may write; the preview stays the authority
 function peerFixButtons(g, r, i) {
-  if (!r.editable) return "";
+  if (!r.editable) return `<span class="text-secondary small">Not writable by RelayRoster</span>`;
   const key = `data-peer-key="${esc(peerKey(g))}" data-peer-row="${i}"`;
   const off = allowConfig ? "" : "Turn on “Allow config changes” in Settings.";
   const n = peerFixTargets(r).length;

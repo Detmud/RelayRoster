@@ -80,11 +80,15 @@ def caps(store: Store, device_id: str) -> dict[str, bool] | None:
     return None if methods is None else {k: m.lower() in methods for k, m in CAP_METHODS.items()}
 
 
-def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int) -> dict[str, Any]:
-    devices = store.devices()
+def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int,
+          extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """extra: a device that is not approved yet, evaluated as if it were part of the fleet (its device page).
+    It comes last, so the address suggestions of the others stay the same."""
+    devices = store.devices() + ([extra] if extra else [])
     configs = _latest_configs(store, devices)
     newest = newest_versions(devices)
-    used_ips = {d["host"] for d in devices}
+    everything = store.all_devices()     # addresses and names of waiting and ignored devices are taken as well
+    used_ips = {d["host"] for d in everything}
     planned = (policy_data or {}).get("names") or {}
     rows: list[dict[str, Any]] = []
     all_findings: list[dict[str, Any]] = []
@@ -142,9 +146,28 @@ def build(store: Store, policy_data: dict[str, Any] | None, poll_minutes: int) -
     for r in rows:
         r["findings"] = counts.get(r["id"], 0)
     # Entries in the naming plan without a known device: usually a typo in the ID
-    names_unknown = sorted(set(planned) - {d["id"] for d in devices})
+    names_unknown = sorted(set(planned) - {d["id"] for d in everything})
     return {"devices": rows, "findings": all_findings, "configs": configs, "newest": newest,
             "names_unknown": names_unknown, "stale_rules": stale, "not_applicable": not_applicable}
+
+
+def queue_rows(store: Store, approval: str, poll_minutes: int) -> list[dict[str, Any]]:
+    """Devices waiting for approval or ignored: what is needed to recognise them. They are in no other list.
+    Battery devices (`sleeps`) only get Approve and Ignore, never a guided setup: RelayRoster does not write to them."""
+    return [{
+        "id": d["id"], "name": d.get("name"), "host": d["host"], "mac": format_mac(d.get("mac")),
+        "app": d.get("app"), "model": d.get("model"), **type_fields(d), "gen": d.get("gen"),
+        "profile": d.get("profile"), "ver": d.get("ver"), "auth_en": d.get("auth_en"),
+        "first_seen": d.get("first_seen"), "last_seen": d.get("last_seen"), "last_ok": d.get("last_ok"),
+        "last_error": d.get("last_error"), "has_snapshot": bool(d.get("last_snapshot")),
+        **_power_fields(d, poll_minutes),
+    } for d in store.all_devices() if d["approval"] == approval]
+
+
+def _power_fields(d: dict[str, Any], poll_minutes: int) -> dict[str, Any]:
+    """stale, sleeps, battery: a sleeping battery device is never stale, asleep is its normal state."""
+    pw = power(d)
+    return {"stale": _stale(d, poll_minutes) and not pw["sleeps"], "sleeps": pw["sleeps"], "battery": pw["battery"]}
 
 
 def _type_key(d: dict[str, Any]) -> str:
@@ -199,7 +222,10 @@ def classify_missing(devices: list[dict[str, Any]], configs: dict[str, dict[str,
                     + (f" to {vers[-1]}" if len(vers) > 1 else "") + ". Update the firmware.")
         else:
             note = f"Present on {len(same)} other {name} with the same or older firmware"
-        keep.append({**f, "note": note})
+        # Every device that has it runs a newer version: the update is the fix, not the setting
+        behind = (vers and dev.get("ver") and all(d.get("ver") for d in same)
+                  and compare.version_key(dev["ver"]) < compare.version_key(vers[0]))
+        keep.append({**f, "note": note, **({"needs_firmware": vers[0]} if behind else {})})
     return keep, sorted(stale.values(), key=lambda e: (e["source"], e["path"])), na
 
 

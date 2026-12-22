@@ -5,12 +5,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **New devices wait for approval** (#12). A newly found device is read, but not checked against the policy, not
+  compared, not part of bulk changes and never written to until you approve it. The Devices page has the tabs
+  "Waiting" and "Ignored", the dashboard says when something waits. Approve and ignore work for one or many devices.
+  An ignored device stays ignored after a scan, also with a new address or ID, and can be brought back. "Remove
+  from RelayRoster" makes a device wait again when the next scan finds it
+- The queue is a new setting, "New devices wait for approval" (`APPROVAL_QUEUE`), **on by default**. Devices known
+  before the update count as approved; on an empty installation everything found waits. Switching it off approves
+  the waiting devices
+- API: `/api/overview` has `waiting`, `ignored` and `approval_queue`; new `POST /api/approval`; write calls for a
+  device that is not approved answer 409. Webhook events `new_device` carry `waiting`
 - **Battery devices (Shelly Plus Smoke, Plus H&T, H&T Gen3)** are shown as "asleep" instead of unreachable. They
   sleep with Wi-Fi off between wake-ups, so a sync almost never reaches them. RelayRoster keeps their last read,
   shows "last seen" and the battery level (a warning at 20 % or less), sends no offline or back-online
   notifications for them and does not write to them (rename, settings, password, restart, firmware, static
   address, bulk changes). A battery device on external power (USB add-on) stays awake and counts like any other
   device. Detection uses `devicepower:0` in the status, or the model for devices not read yet
+
+## [1.3.0] - 2026-12-22
+
+- Device page: the cards "Findings" and "Differs from its type" are now one card **"Deviations"** with one row per
+  cause, also in the Findings tab. "Fix…" writes a single setting and "Fix all" every writable one, both through the
+  usual preview; "Update to …" opens the firmware update, also when the device only offers a beta. Rows that
+  RelayRoster cannot fix say why. The API adds `deviations` to a device and the mode `device` to `/api/apply/preview`
+- Peer comparison: a setting that a device lacks only because of its older firmware (e.g. `sys.rpc_uart.enable`, new
+  in 2.2.2) no longer counts as a difference. It is listed as hidden with the reason and belongs to the firmware
+  deviation on the device page. Rows without buttons say that RelayRoster does not write the setting
 
 ## [1.2.0] - 2026-12-15
 

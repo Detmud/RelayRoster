@@ -76,6 +76,26 @@ def collector_errors() -> tuple[type[Exception], ...]:
     return (ConfigInvalid,)
 
 
+def _value_rows(d: dict[str, Any], flat: dict[str, Any], path: str, value: Any) -> list[dict[str, Any]]:
+    """Rows for one path (also with wildcard) and one value on one device."""
+    if not compare.component_exists(path, flat):
+        return [_row(path, compare.MISSING, value, "na", "Component not present on this device")]
+    paths = compare.expand_pattern(path, flat)
+    if not paths:
+        return [_row(path, compare.MISSING, value, "unsupported",
+                     f"Not supported on this device (firmware {d.get('ver') or '?'})")]
+    rows = []
+    for p in paths:
+        actual = flat[p]
+        if not writable.is_editable(p):
+            rows.append(_row(p, actual, value, "not_writable", "RelayRoster does not write this setting"))
+        elif pol.value_ok(value, actual):
+            rows.append(_row(p, actual, value, "ok", "already set"))
+        else:
+            rows.append(_row(p, actual, value, "change"))
+    return rows
+
+
 def plan_bulk(collector: Collector, path: str, value: Any, device_ids: list[str]) -> list[dict[str, Any]]:
     """Preview for one path and one value on many devices."""
     path = str(path or "").strip()
@@ -94,24 +114,25 @@ def plan_bulk(collector: Collector, path: str, value: Any, device_ids: list[str]
                         "changes": {}, "calls": []})
             continue
         flat = compare.flatten((snap.get("data") or {}).get("config") or {})
-        rows: list[dict[str, Any]] = []
-        if not compare.component_exists(path, flat):
-            rows.append(_row(path, compare.MISSING, value, "na", "Component not present on this device"))
-        else:
-            paths = compare.expand_pattern(path, flat)
-            if not paths:
-                rows.append(_row(path, compare.MISSING, value, "unsupported",
-                                 f"Not supported on this device (firmware {d.get('ver') or '?'})"))
-            for p in paths:
-                actual = flat[p]
-                if not writable.is_editable(p):
-                    rows.append(_row(p, actual, value, "not_writable", "RelayRoster does not write this setting"))
-                elif pol.value_ok(value, actual):
-                    rows.append(_row(p, actual, value, "ok", "already set"))
-                else:
-                    rows.append(_row(p, actual, value, "change"))
-        out.append(_finish(collector, d, rows))
+        out.append(_finish(collector, d, _value_rows(d, flat, path, value)))
     return out
+
+
+def plan_device(collector: Collector, device_id: str, changes: Any) -> list[dict[str, Any]]:
+    """Preview for several settings of one device ("Fix all" on the device page)."""
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("No changes")
+    if any(isinstance(v, (list, dict)) for v in changes.values()):
+        raise ValueError("Every setting needs a single value")
+    d = collector.store.device(device_id)
+    if not d:
+        raise KeyError(device_id)
+    snap = collector.store.latest_snapshot(device_id)
+    if not snap:
+        return [{**_device_head(d), "rows": [], "changes": {}, "calls": [], "note": "No backup yet, run Sync first"}]
+    flat = compare.flatten((snap.get("data") or {}).get("config") or {})
+    rows = [r for path in sorted(changes) for r in _value_rows(d, flat, path, changes[path])]
+    return [_finish(collector, d, rows)]
 
 
 def plan_restore(collector: Collector, snapshot_id: Any) -> list[dict[str, Any]]:
@@ -311,7 +332,7 @@ class ApplyRunner:
             if dev_id in seen:
                 raise ValueError(f"{dev_id} appears twice")
             seen.add(dev_id)
-            d = store.device(dev_id)
+            d = store.managed(dev_id)
             if not d:
                 raise KeyError(dev_id)
             self.collector.config_plan(dev_id, changes)   # ConfigInvalid before the start, not in the middle of the job
@@ -341,7 +362,7 @@ class ApplyRunner:
             raise RuntimeError("Addresses are being changed, wait until this has finished")
         out: list[Item] = []
         for dev_id in dict.fromkeys(str(i) for i in device_ids or []):
-            d = self.collector.store.device(dev_id)
+            d = self.collector.store.managed(dev_id)
             if not d:
                 raise KeyError(dev_id)
             out.append(Item(device_id=dev_id, name=d.get("name"), host=d["host"], changes={}))

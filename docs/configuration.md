@@ -12,6 +12,7 @@ Only via the environment: `OIDC_*` (so a typo cannot lock you out), `DATA_DIR` a
 | `EXTRA_HOSTS` | empty | Additional single addresses |
 | `POLL_INTERVAL_MINUTES` | `15` | Time between two full reads |
 | `SCAN_EVERY_N_POLLS` | `4` | Network scan on every n-th read, `0` = only on demand |
+| `APPROVAL_QUEUE` | `true` | New devices wait for approval: read, but not checked, compared or written to until you approve them. Switching it off approves the waiting devices |
 | `SCAN_CONCURRENCY` | `128` | Parallel connections during a scan |
 | `SCAN_TIMEOUT_SECONDS` | `1.5` | Timeout per address during a scan |
 | `SHELLY_PASSWORD` | empty | Device password (digest auth, user `admin`) |
@@ -53,7 +54,7 @@ Without a URL nothing is sent. Notifications never write anything to a device.
 |---|---|
 | `offline` | A device gave no answer for `NOTIFY_OFFLINE_AFTER` syncs in a row. A device that answers with an error (e.g. a missing password) counts as online |
 | `online` | A device that was reported offline answers again. A single failed sync in between sends nothing |
-| `new_device` | A scan found a device with an unknown ID and MAC. The very first inventory and devices that only got a new ID after a firmware update are not reported |
+| `new_device` | A scan found a device with an unknown ID and MAC. The very first inventory and devices that only got a new ID after a firmware update are not reported. `waiting` says whether the device waits for approval; until then it triggers no other event |
 | `drift` | A finding (policy, firmware, naming plan, address plan, …) that the previous sync did not have. The first sync after start or after switching it on only records the current findings |
 | `write_failed` | A failed entry in the activity log of a device (rename, settings, firmware, restart, …) |
 

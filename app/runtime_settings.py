@@ -62,6 +62,10 @@ FIELDS: tuple[Field, ...] = (
           "Fixed addresses or host names outside the scanned networks, one per line.", "Discovery"),
     Field("scan_every_n_polls", "SCAN_EVERY_N_POLLS", "int", "Scan every n-th sync",
           "0 = never scan automatically, only with the Scan button.", "Discovery", 0, 1000),
+    Field("approval_queue", "APPROVAL_QUEUE", "bool", "New devices wait for approval",
+          "RelayRoster reads a newly found device, but does not write to it, check it against the policy or compare "
+          "it until you approve it on the Devices page. Switching this off approves all waiting devices; ignored "
+          "devices stay ignored.", "Discovery"),
     Field("scan_concurrency", "SCAN_CONCURRENCY", "int", "Parallel scan requests",
           "Addresses probed at the same time.", "Discovery", 1, 1024),
     Field("scan_timeout_s", "SCAN_TIMEOUT_SECONDS", "float", "Scan timeout",

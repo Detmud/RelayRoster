@@ -13,6 +13,8 @@ reaches the network. Each write function has its own switch in **Settings**, all
 | Allow address changes | `WiFi.SetConfig` / `Eth.SetConfig` with the static address fields only |
 | Allow setting device passwords | `Shelly.SetAuth`, only to set a password on devices that have none |
 
+A switch only covers approved devices: a device that is waiting for approval or ignored is never written to.
+
 The test suite checks every request sent to the simulated devices against these rules. Every write action is
 recorded in the audit log (page Activity).
 

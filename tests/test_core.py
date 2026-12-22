@@ -34,6 +34,7 @@ def make_settings(tmp: str, **kw) -> Settings:
     s.scan_timeout_s = 0.5
     s.snapshots_keep = 5
     s.shelly_password = ""
+    s.approval_queue = False      # most tests need a managed fleet right after the scan, see test_approval.py
     for k, v in kw.items():
         setattr(s, k, v)
     return s
@@ -1019,6 +1020,94 @@ def test_device_settings_view():
     assert dp.peer_view(groups, "b")["diffs"] == [], "no outlier"
     assert dp.peer_view(groups, "x") is None
     assert dp.outlier_map(pv) == {"p": {"majority": 2, "has_majority": True}}
+
+
+def _gap_groups(members, ignore=()):
+    """members: {id: (ver, config)}, all of one type."""
+    devs = [{"id": i, "name": i, "app": "A", "model": None, "gen": 4, "profile": "", "ver": v}
+            for i, (v, _) in members.items()]
+    return compare.peer_groups(devs, {i: c for i, (_, c) in members.items()}, list(ignore))
+
+
+def test_peer_firmware_gap():
+    """A setting that only exists on newer firmware is no difference (sys.rpc_uart.enable since 2.2.2)."""
+    from app import devicepage as dp
+    has, lacks = {"sys": {"a": 1, "rpc_uart": {"enable": False}}}, {"sys": {"a": 1}}
+    path = "sys.rpc_uart.enable"
+
+    groups = _gap_groups({"x": ("2.2.2-beta2", has), "y": ("2.2.2", has), "z": ("2.2.1", lacks)})
+    assert groups[0]["diffs"] == []
+    h = groups[0]["hidden"][0]
+    assert (h["path"], h["reason"], h["note"]) == (path, "firmware", "Comes with firmware 2.2.2-beta2")
+    assert h["values"]["z"] == compare.MISSING, "still visible in the hidden block"
+    assert dp.peer_view(groups, "z")["firmware"] == [
+        {"path": path, "label": "System · Rpc uart › enable", "ver": "2.2.2-beta2"}]
+    assert dp.peer_view(groups, "x")["firmware"] == []
+
+    # Same version with and without the setting, or an unknown version: the firmware does not explain it
+    for ver in ("2.2.2", None):
+        g = _gap_groups({"x": ("2.2.2", has), "y": ("2.2.2", has), "z": (ver, lacks)})[0]
+        assert [(d["path"], d["outliers"]) for d in g["diffs"]] == [(path, ["z"])], ver
+    # Removed by newer firmware: hidden as well, but an update does not bring it
+    groups = _gap_groups({"x": ("2.2.1", has), "z": ("2.2.2", lacks)})
+    assert groups[0]["diffs"] == [] and groups[0]["hidden"][0]["note"] == "No longer exists after firmware 2.2.1"
+    assert dp.peer_view(groups, "z")["firmware"] == []
+    # The devices that have it disagree: a real difference among them, the older device is no outlier
+    on = {"sys": {"a": 1, "rpc_uart": {"enable": True}}}
+    g = _gap_groups({"w": ("2.2.2", on), "x": ("2.2.2", has), "y": ("2.2.2", has), "z": ("2.2.1", lacks)})[0]
+    assert g["diffs"][0]["outliers"] == ["w"] and g["diffs"][0]["majority"] is False
+    # A numbered component depends on hardware or pairing, a new plain component comes with the firmware
+    g = _gap_groups({"x": ("2.2.2", {"sys": {"a": 1}, "cover:1": {"b": 1}, "knx": {"enable": False}}),
+                     "z": ("2.2.1", {"sys": {"a": 1}})})[0]
+    assert [d["path"] for d in g["diffs"]] == ["cover:1.b"] and [h["path"] for h in g["hidden"]] == ["knx.enable"]
+
+
+def test_deviations_merged():
+    """One row per cause, each with a fix or a reason."""
+    from app import devicepage as dp
+    dev = {"id": "z", "ver": "2.2.1"}
+    uart = {"path": "sys.rpc_uart.enable", "label": "UART", "ver": "2.2.2"}
+    diff = lambda path, value, majority, has=True: {  # noqa: E731
+        "path": path, "label": path, "value": value, "majority": majority, "has_majority": has}
+    behind = {"kind": "firmware", "source": "Firmware", "path": "firmware.peer", "expected": "2.2.2",
+              "actual": "2.2.1", "note": "Older than other devices of the same type"}
+    mism = lambda path, actual, target: {"kind": "mismatch", "source": "Baseline", "path": path,  # noqa: E731
+                                         "expected": target, "actual": actual, "fixable": True, "target": target}
+
+    # The case from the peer comparison: outdated firmware and the setting it lacks are one row
+    r = dp.deviations(dev, [behind], {"diffs": [], "firmware": [uart]}, updates={"stable": None, "beta": "2.2.2-beta2"})
+    assert len(r["rows"]) == 1 and r["unavailable"] == []
+    assert r["rows"][0]["missing"] == [{"path": uart["path"], "label": "UART"}]
+    assert r["rows"][0]["fix"] == {"type": "firmware", "channel": "beta", "version": "2.2.2-beta2"}
+    r = dp.deviations(dev, [behind], None, updates={"stable": "2.2.2", "beta": "2.3.0-beta1"})
+    assert r["rows"][0]["fix"]["channel"] == "stable"
+    for kw in ({"updates": {}}, {"updates": {"stable": "2.2.2"}, "can_update": False}):
+        row = dp.deviations(dev, [behind], None, **kw)["rows"][0]
+        assert row["fix"] is None and row["reason"], kw
+    # Nobody asks for the newer firmware: no deviation, only a note
+    r = dp.deviations(dev, [], {"diffs": [], "firmware": [uart]})
+    assert r == {"rows": [], "unavailable": [uart]}
+    # A policy rule for the setting: part of the firmware row, not listed twice
+    miss = {"kind": "missing", "source": "Baseline", "path": uart["path"], "expected": False, "actual": None,
+            "note": "n", "needs_firmware": "2.2.2"}
+    r = dp.deviations(dev, [miss], {"diffs": [], "firmware": [uart]}, updates={"stable": "2.2.2"})
+    assert len(r["rows"]) == 1 and len(r["rows"][0]["missing"]) == 1 and r["rows"][0]["expected"] == "2.2.2"
+
+    # Policy and type name the same setting: one row, the policy sets the target
+    peer = {"diffs": [diff("sys.device.eco_mode", True, False), diff("cloud.enable", True, False),
+                      diff("sys.foo", 1, 2), diff("mqtt.enable", True, None, has=False),
+                      diff("matter.enable", True, False)], "firmware": []}
+    rows = {x["path"]: x for x in dp.deviations(
+        dev, [mism("sys.device.eco_mode", True, False)], peer, {"matter.enable": (True, "Override")})["rows"]}
+    assert len(rows) == 4 and all(bool(x["fix"]) != bool(x["reason"]) for x in rows.values())
+    eco = rows["sys.device.eco_mode"]
+    assert eco["sources"] == ["Baseline", "Type"] and eco["fix"] == {"type": "setting", "value": False}
+    assert "peer_majority" not in eco
+    assert rows["cloud.enable"]["fix"] == {"type": "setting", "value": False}
+    assert "does not write" in rows["sys.foo"]["reason"] and "majority" in rows["mqtt.enable"]["reason"]
+    assert "matter.enable" not in rows, "the device follows the policy, the deviation belongs to the others"
+    row = dp.deviations(dev, [mism("cloud.enable", None, True)], {"diffs": [diff("cloud.enable", None, False)]})["rows"]
+    assert len(row) == 1 and row[0]["fix"]["value"] is True and row[0]["peer_majority"] is False
 
 
 def test_match_kind_and_variant():

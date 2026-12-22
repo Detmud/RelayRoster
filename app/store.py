@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS devices (
     last_ok       TEXT,
     last_error    TEXT,
     status_json   TEXT,
-    last_snapshot INTEGER
+    last_snapshot INTEGER,
+    approval      TEXT NOT NULL DEFAULT 'approved'   -- approved | waiting | ignored (approval queue)
 );
 CREATE TABLE IF NOT EXISTS snapshots (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,6 +62,16 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+class NotApproved(RuntimeError):
+    """Write action on a device that is waiting for approval or ignored. The message is meant for the UI."""
+
+
+APPROVED, WAITING, IGNORED = "approved", "waiting", "ignored"
+# action -> (states it applies to, new state)
+APPROVAL_ACTIONS = {"approve": ((WAITING, IGNORED), APPROVED), "ignore": ((WAITING,), IGNORED),
+                    "restore": ((IGNORED,), WAITING)}
+
+
 class Store:
     def __init__(self, path: str):
         self.path = path
@@ -70,14 +81,18 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        # Databases from before the approval queue: everything known so far counts as approved
+        if "approval" not in {r["name"] for r in self.db.execute("PRAGMA table_info(devices)")}:
+            self.db.execute("ALTER TABLE devices ADD COLUMN approval TEXT NOT NULL DEFAULT 'approved'")
         self.db.commit()
         # Called after every audit entry with the same arguments (notifications about failed write actions)
         self.on_audit: Callable[[str, str, str | None, str | None, bool, str | None], None] | None = None
 
     # ---- Devices -------------------------------------------------------------------------------
 
-    def device_seen(self, host: str, info: dict[str, Any]) -> list[str]:
-        """From scan or read: create the device or update address/master data.
+    def device_seen(self, host: str, info: dict[str, Any], approval: str = APPROVED) -> list[str]:
+        """From scan or read: create the device or update address/master data. `approval` only applies to a
+        device that is not known yet; a known one keeps its state, also under a new ID or address.
 
         Returns the IDs under which RelayRoster listed the same device (same MAC) so far, otherwise [].
         """
@@ -87,8 +102,8 @@ class Store:
             self.db.execute(
                 """
                 INSERT INTO devices (id, host, mac, name, app, model, gen, ver, fw_id, profile, auth_en,
-                                     first_seen, last_seen)
-                VALUES (:id, :host, :mac, :name, :app, :model, :gen, :ver, :fw_id, :profile, :auth_en, :ts, :ts)
+                                     first_seen, last_seen, approval)
+                VALUES (:id, :host, :mac, :name, :app, :model, :gen, :ver, :fw_id, :profile, :auth_en, :ts, :ts, :approval)
                 ON CONFLICT(id) DO UPDATE SET
                     host=excluded.host, mac=excluded.mac,
                     name=COALESCE(excluded.name, devices.name),
@@ -109,13 +124,14 @@ class Store:
                     "profile": info.get("profile"),
                     "auth_en": 1 if info.get("auth_en") else 0,
                     "ts": ts,
+                    "approval": approval,
                 },
             )
             self.db.commit()
         return replaced
 
     _COPY_COLS = ("host, mac, name, app, model, gen, ver, fw_id, profile, auth_en, first_seen, last_seen, last_ok, "
-                  "last_error, status_json, last_snapshot")
+                  "last_error, status_json, last_snapshot, approval")
 
     def _adopt_renamed(self, info: dict[str, Any]) -> list[str]:
         """Same MAC, different ID = the same device under a new ID.
@@ -133,8 +149,9 @@ class Store:
         for old_id in old_ids:
             if self.db.execute("SELECT 1 FROM devices WHERE id=?", (new_id,)).fetchone():
                 self.db.execute(
-                    "UPDATE devices SET first_seen=min(first_seen, (SELECT first_seen FROM devices WHERE id=?)) "
-                    "WHERE id=?", (old_id, new_id))
+                    "UPDATE devices SET first_seen=min(first_seen, (SELECT first_seen FROM devices WHERE id=?)), "
+                    "approval=CASE approval WHEN 'waiting' THEN (SELECT approval FROM devices WHERE id=?) "
+                    "ELSE approval END WHERE id=?", (old_id, old_id, new_id))
             else:
                 self.db.execute(
                     f"INSERT INTO devices (id, {self._COPY_COLS}) SELECT ?, {self._COPY_COLS} FROM devices WHERE id=?",
@@ -212,9 +229,38 @@ class Store:
             return cur.rowcount > 0
 
     def devices(self) -> list[dict[str, Any]]:
+        """The managed fleet: approved devices only. Findings, comparison and bulk actions work on this list."""
+        return [d for d in self.all_devices() if d["approval"] == APPROVED]
+
+    def all_devices(self) -> list[dict[str, Any]]:
+        """Also the devices waiting for approval and the ignored ones, e.g. for addresses in use."""
         with self._lock:
             rows = self.db.execute("SELECT * FROM devices ORDER BY app, name, id").fetchall()
         return [self._device_row(r) for r in rows]
+
+    def managed(self, device_id: str) -> dict[str, Any] | None:
+        """Like device(), for everything that writes to a device: NotApproved unless it is approved."""
+        d = self.device(device_id)
+        if d and d["approval"] != APPROVED:
+            state = "is waiting for approval" if d["approval"] == WAITING else "is ignored"
+            raise NotApproved(f"{d.get('name') or device_id} {state}. Approve it first, see Devices.")
+        return d
+
+    def set_approval(self, action: str, device_ids: list[str], detail: str | None = None) -> list[str]:
+        """approve, ignore or restore (ignored -> waiting). Returns the devices that changed; a device in a state
+        the action does not apply to stays as it is."""
+        states, new = APPROVAL_ACTIONS[action]
+        changed = []
+        for dev_id in dict.fromkeys(device_ids):
+            with self._lock:
+                row = self.db.execute("SELECT approval FROM devices WHERE id=?", (dev_id,)).fetchone()
+                if not row or row["approval"] not in states:
+                    continue
+                self.db.execute("UPDATE devices SET approval=? WHERE id=?", (new, dev_id))
+                self.db.commit()
+            self.add_audit(dev_id, "approval", row["approval"], new, True, detail)
+            changed.append(dev_id)
+        return changed
 
     def device(self, device_id: str) -> dict[str, Any] | None:
         with self._lock:

@@ -147,7 +147,7 @@ class FirmwareUpdater:
         store = self.collector.store
         items = []
         for dev_id in ids:
-            dev = store.device(dev_id)
+            dev = store.managed(dev_id)
             if not dev:
                 raise KeyError(dev_id)
             items.append(Item(device_id=dev_id, name=dev.get("name"), host=dev["host"], old=dev.get("ver")))
@@ -207,7 +207,7 @@ class FirmwareUpdater:
     async def _update_one(self, item: Item, stage: str) -> None:
         col = self.collector
         store = col.store
-        dev = store.device(item.device_id)
+        dev = store.managed(item.device_id)
         if not dev:
             raise FirmwareError("Device is no longer known to RelayRoster")
         item.host = dev["host"]

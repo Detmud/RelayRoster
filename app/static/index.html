@@ -13,6 +13,7 @@
   <!-- UI split into files per area, order matters (shared global scope) -->
   <script src="static/app.js" defer></script>
   <script src="static/js/devices.js" defer></script>
+  <script src="static/js/approval.js" defer></script>
   <script src="static/js/firmware.js" defer></script>
   <script src="static/js/header.js" defer></script>
   <script src="static/js/device.js" defer></script>
@@ -170,6 +171,7 @@
         </div>
 
         <div id="tab-dashboard" class="rr-tab d-none">
+          <div id="waitingBar" class="alert alert-info d-none" role="status"></div>
           <div class="row row-cards mb-3" aria-label="Overview">
           <div class="col-6 col-lg">
             <a class="card card-sm card-link h-100" href="#devices" id="cDevicesCard">
@@ -271,7 +273,13 @@
         </div>
 
         <div id="tab-devices" class="rr-tab d-none">
-          <div class="card">
+          <ul class="nav nav-tabs mb-3 rr-scroll-tabs" id="devTabs" role="tablist" aria-label="Device lists">
+            <li class="nav-item"><a class="nav-link" href="#devices" data-dev-tab="" role="tab">Devices <span class="badge bg-secondary-lt ms-1">0</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#devices/waiting" data-dev-tab="waiting" role="tab">Waiting <span class="badge bg-secondary-lt ms-1">0</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#devices/ignored" data-dev-tab="ignored" role="tab">Ignored <span class="badge bg-secondary-lt ms-1">0</span></a></li>
+          </ul>
+          <div id="devQueue" class="d-none"></div>
+          <div class="card" id="devList">
             <div class="card-header rr-devbar" id="devBar">
               <input id="devFilter" class="form-control form-control-sm rr-search" type="search" placeholder="Search name, type, IP, ID …" autocomplete="off" aria-label="Search devices">
               <select id="fApp" class="form-select form-select-sm rr-select" aria-label="Filter by type"><option value="">All types</option></select>
@@ -344,7 +352,8 @@
             </div>
             <div id="devEmpty" class="empty d-none">
               <p class="empty-title">No devices yet</p>
-              <p class="empty-subtitle text-secondary">"Scan network" searches <span id="netList" class="font-monospace"></span>.</p>
+              <p class="empty-subtitle text-secondary d-none" id="devEmptyWaiting"><a href="#devices/waiting"></a></p>
+              <p class="empty-subtitle text-secondary" id="devEmptyScan">"Scan network" searches <span id="netList" class="font-monospace"></span>.</p>
             </div>
           </div>
         </div>

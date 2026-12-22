@@ -136,6 +136,9 @@ function collectSettings() {
 async function saveSettings(changes) {
   changes = changes || collectSettings();
   if (!Object.keys(changes).length) { settingsMessage("info", "No changes."); return; }
+  const waiting = (data.waiting || []).length;
+  if (changes.approval_queue === false && waiting
+    && !await confirmDialog(`Switch the approval queue off? ${waiting === 1 ? "The waiting device is" : `All ${waiting} waiting devices are`} approved with it. Ignored devices stay ignored.`, "Switch off")) return;
   const { status, body } = await api("api/settings", { method: "PUT", json: { settings: changes } });
   if (status === 422) {
     settingsMessage("danger", "Not saved. Check the highlighted fields.");
@@ -156,6 +159,7 @@ async function saveSettings(changes) {
   if (changed.some((k) => k === "scan_networks" || k === "extra_hosts")) note += " Run <strong>Scan</strong> to search the new targets now.";
   if (changed.includes("poll_interval_min")) note += " The next sync follows the new interval.";
   settingsMessage("success", note);
+  if (changed.includes("approval_queue")) await loadOverview();
   await pollState();
 }
 
