@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 - Device page: the cards "Findings" and "Differs from its type" are now one card **"Deviations"** with one row per
   cause, also in the Findings tab. "Fix…" writes a single setting and "Fix all" every writable one, both through the
   usual preview; "Update to …" opens the firmware update, also when the device only offers a beta. Rows that
