@@ -29,7 +29,7 @@ from .config import Settings, settings as default_settings
 from .models import format_mac, model_name, type_fields
 from .oidc import OIDC, OIDCError, pkce_pair
 from .runtime_settings import RuntimeSettings, SettingsError
-from .store import Store
+from .store import APPROVAL_ACTIONS, APPROVED, IGNORED, WAITING, NotApproved, Store
 from .version import VERSION
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -92,6 +92,10 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
     app.state.auth = authn
     app.state.oidc = oidc
 
+    @app.exception_handler(NotApproved)
+    async def not_approved(_: Request, exc: NotApproved) -> JSONResponse:
+        return JSONResponse({"detail": str(exc), "errors": [str(exc)]}, status_code=409)
+
     def auth(request: Request) -> None:
         # Without WWW-Authenticate: no browser popup, the UI redirects to the sign-in page itself
         if authn.current_user(request) is None:
@@ -119,9 +123,10 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
     def peer_depends(policy_data: dict[str, Any] | None) -> list[dict[str, Any]]:
         return (policy_data or {}).get("peer_depends", pol.DEFAULT_PEER_DEPENDS)
 
-    def peer_groups(policy_data: dict[str, Any] | None, rep: dict[str, Any]) -> list[dict[str, Any]]:
+    def peer_groups(policy_data: dict[str, Any] | None, rep: dict[str, Any],
+                    extra: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         ignore = (policy_data or {}).get("peer_ignore") or []
-        devs = store.devices()
+        devs = store.devices() + ([extra] if extra else [])
         dev_ignore = {d["id"]: pol.device_ignore(policy_data, d) for d in devs} if policy_data else {}
         groups = compare.peer_groups(devs, rep["configs"], ignore, peer_depends(policy_data), dev_ignore)
         for g in groups:
@@ -355,7 +360,22 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
             "names_unknown": rep["names_unknown"],
             "stale_rules": rep["stale_rules"],
             "kind_hints": pol.kind_hints(policy_data, store.devices()) if policy_data else [],
+            "waiting": report.queue_rows(store, WAITING, cfg.poll_interval_min),
+            "ignored": report.queue_rows(store, IGNORED, cfg.poll_interval_min),
+            "approval_queue": cfg.approval_queue,
         }
+
+    @app.post("/api/approval", dependencies=[Depends(auth), Depends(csrf)])
+    def approval(action: str = Body(..., embed=True), device_ids: list[str] = Body(..., embed=True)) -> dict[str, Any]:
+        """Approval queue: approve, ignore or restore (ignored -> waiting) devices. Writes nothing to a device."""
+        if action not in APPROVAL_ACTIONS:
+            raise HTTPException(422, f"Unknown action '{action}'")
+        unknown = [i for i in device_ids if not store.device(i)]
+        if unknown:
+            raise HTTPException(404, f"Unknown device {unknown[0]}")
+        if action == "restore" and not cfg.approval_queue:
+            action = "approve"      # without the queue there is no waiting
+        return {"changed": store.set_approval(action, device_ids)}
 
     @app.get("/api/devices/{device_id}", dependencies=[Depends(auth)])
     def device_detail(device_id: str) -> dict[str, Any]:
@@ -365,14 +385,15 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         policy_data, _ = load_policy()
         snap = store.latest_snapshot(device_id)
         # Same evaluation as the overview, so address suggestions (handed out in turn) match
-        rep = report.build(store, policy_data, cfg.poll_interval_min)
+        extra = dev if dev["approval"] != APPROVED else None
+        rep = report.build(store, policy_data, cfg.poll_interval_min, extra)
         findings = [f for f in rep["findings"] if f["device_id"] == device_id]
         rules = pol.effective_rules(policy_data, dev) if policy_data else {}
         blk = pol.address_block(policy_data, dev) if policy_data else None
         # Device page: configuration per component and deviations from its own type
         config = (snap or {}).get("data", {}).get("config") or {}
         concrete = pol.resolve(policy_data, dev, compare.flatten(config))[0] if policy_data and config else {}
-        peer = devicepage.peer_view(peer_groups(policy_data, rep), device_id)
+        peer = devicepage.peer_view(peer_groups(policy_data, rep, extra), device_id)
         settings = devicepage.settings_view(
             config, concrete=concrete, depends=peer_depends(policy_data), outliers=devicepage.outlier_map(peer))
         row = next((r for r in rep["devices"] if r["id"] == device_id), {})
@@ -660,7 +681,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
     def backup_all() -> StreamingResponse:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for dev in store.devices():
+            for dev in store.all_devices():
                 snap = store.latest_snapshot(dev["id"])
                 if snap:
                     zf.writestr(_filename(snap), json.dumps(_backup_doc(snap), indent=2, ensure_ascii=False))
@@ -843,7 +864,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         if prof is None:
             return JSONResponse({"ok": False, "errors": [f"Profile '{name}' does not exist"]}, status_code=404)
         match = prof.get("match") or {}
-        by_match = {d["id"] for d in store.devices() if match and pol.profile_matches(match, d)}
+        by_match = {d["id"] for d in store.all_devices() if match and pol.profile_matches(match, d)}
         err = edit_policy(lambda doc: pe.assign_devices(doc, name, add, remove, by_match))
         return err or JSONResponse({"ok": True, "errors": []})
 
@@ -914,6 +935,8 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         job = collector.apply.job
         if job and job.running:
             return JSONResponse({"ok": False, "errors": ["Settings are already being written"]}, status_code=409)
+        for i in items:     # before the rule goes into the policy
+            store.managed(str(i.get("device_id")))
         if policy:
             scope, rpath = policy.get("scope"), str(policy.get("path") or "")
             comment = str(policy.get("comment") or "").strip()
@@ -1011,7 +1034,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
     # ---- Audit log across all devices ---------------------------------------------------
 
     def audit_rows(action: str, device_id: str | None, limit: int) -> list[dict[str, Any]]:
-        names = {d["id"]: d.get("name") for d in store.devices()}
+        names = {d["id"]: d.get("name") for d in store.all_devices()}
         return [{**e, "device_name": names.get(e["device_id"])}
                 for e in store.audit(device_id, max(1, min(limit, 5000)), action or None)]
 

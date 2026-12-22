@@ -3,13 +3,13 @@
 // ---- Activity (the audit log) across all devices --------------------------------------------------------
 
 const AUDIT_WHAT = { rename: "Name", firmware: "Firmware", reboot: "Restart", config: "Setting", auth: "Password", address: "Address",
-  settings: "Settings", policy: "Policy" };
+  approval: "Approval", settings: "Settings", policy: "Policy" };
 let auditFilter = { action: "", device_id: "" };
 
 async function showAudit() {
   const q = new URLSearchParams(Object.entries(auditFilter).filter(([, v]) => v));
   const { body } = await api(`api/audit?${q}`);
-  const devs = [...data.devices].sort(byName);
+  const devs = [...data.devices, ...(data.waiting || []), ...(data.ignored || [])].sort(byName);
   const sel = (id, opts, cur, all) => `<select class="form-select form-select-sm rr-select" id="${id}">
     <option value="">${all}</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   const val = (a, v) => { if (a.action !== "config") return esc(v || ""); try { return esc(fmtVal(JSON.parse(v))); } catch { return esc(v || ""); } };

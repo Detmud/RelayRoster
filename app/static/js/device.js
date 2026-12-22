@@ -91,8 +91,8 @@ function deviceSub(d) {
 
 function deviceActions(d) {
   // Actions only if the device has the method according to Shelly.ListMethods (unknown = offer)
-  const fwUpd = d.caps?.update === false ? null : d.updates?.stable;
-  const canReboot = d.caps?.reboot !== false;
+  const fwUpd = d.caps?.update === false || isPending(d) ? null : d.updates?.stable;
+  const canReboot = d.caps?.reboot !== false && !isPending(d);
   const desk = "d-none d-md-inline-flex";
   const web = `http://${esc(d.host)}/`;
   const menuFw = !fwUpd ? ""
@@ -136,7 +136,7 @@ function renderDeviceTab() {
   const nav = `<ul class="nav nav-tabs mb-3 rr-scroll-tabs" role="tablist" aria-label="Device sections">${tabs.map(([k, label, n]) =>
     `<li class="nav-item"><a class="nav-link${k === tab ? " active" : ""}" href="${devHref(d.id, k)}" role="tab" aria-selected="${k === tab}"${k === tab ? ` aria-current="page"` : ""}>${label}${n != null ? ` <span class="badge bg-secondary-lt ms-1">${n}</span>` : ""}</a></li>`).join("")}</ul>`;
   const render = { overview: devOverview, settings: devSettings, findings: devFindings, backups: devBackups, changes: devChanges }[tab];
-  $("#devPage").innerHTML = nav + render(b);
+  $("#devPage").innerHTML = pendingBanner(d) + nav + render(b);
   $$("[data-diff]", $("#devPage")).forEach((btn) => btn.addEventListener("click", () => toggleDiff(btn.dataset.diff)));
   // Restore: play back the configuration of a backup, preview and job like bulk change
   $$("[data-restore]", $("#devPage")).forEach((btn) => btn.addEventListener("click", () => openApply({
@@ -259,6 +259,7 @@ function coverCard(c, d) {
 // per cause (built in app/devicepage.py deviations). Every row has a button or says why there is none
 const settingFixes = (b) => (b.deviations?.rows || []).filter((r) => r.fix?.type === "setting");
 function deviationAction(r, i, d) {
+  if (isPending(d)) return `<span class="text-secondary small">${esc(r.reason || "")}</span>`;
   if (r.fix?.type === "setting") {
     return `<button class="btn btn-sm" type="button" data-dev-fix="${i}" title="Write ${esc(fmtVal(r.fix.value))} to ${esc(r.path)} (preview first)">Fix…</button>`;
   }
@@ -273,7 +274,7 @@ function deviationAction(r, i, d) {
 
 function deviationsCard(b, overview = false) {
   const d = b.device, p = b.peer, dv = b.deviations || { rows: [], unavailable: [] };
-  const n = settingFixes(b).length;
+  const n = isPending(d) ? 0 : settingFixes(b).length;
   const src = (s) => (s === "Type" ? "Type comparison" : s);
   const rows = dv.rows.map((r, i) => {
     const more = [r.note,
@@ -366,7 +367,7 @@ function devSettings(b) {
     const needs = [...new Set(idle.map((f) => f.needs))].join("; ");
     const flag = "";   // status is in the list on the left and in the "Enabled" row, not in the header
     const notes = sec.fields.filter((f) => f.policy && !f.policy.ok || f.peer).length;
-    const editable = sec.fields.some((f) => f.editable) && offersSet(sec.id);
+    const editable = !isPending(b.device) && sec.fields.some((f) => f.editable) && offersSet(sec.id);
     const editing = editable && allowConfig && cfgEdit.open.has(sec.id);
     const row = editing ? settingEditRow : settingRow;
     const edit = !editable ? ""
@@ -375,7 +376,7 @@ function devSettings(b) {
     // Wi-Fi and Ethernet addresses are not edited here (lockout risk) but through the address job, which checks
     // the device at its new address; keeping the current address turns DHCP into a static one
     const mode = sec.fields.find((f) => f.path === (sec.id === "wifi" ? "wifi.sta.ipv4mode" : `${sec.id}.ipv4mode`));
-    const addr = sec.id === "eth" || (sec.id === "wifi" && sec.fields.some((f) => f.path.startsWith("wifi.sta.")))
+    const addr = isPending(b.device) ? "" : sec.id === "eth" || (sec.id === "wifi" && sec.fields.some((f) => f.path.startsWith("wifi.sta.")))
       ? `<button class="btn btn-sm" type="button" data-addr-open="${esc(b.device.id)}" title="${mode?.value === "static" ? "Change the static address" : "Switch from DHCP to a static address"}">Static address…</button>` : "";
     const drafts = sec.fields.filter((f) => cfgHas(f.path)).length;
     return { id: sec.id, title: sec.title, notes, state: sec.enabled, drafts, html: `<div class="card${editing ? " rr-editing" : ""}" data-cfg-card="${esc(sec.id)}">
@@ -398,7 +399,8 @@ function devSettings(b) {
         `<div class="mt-2 font-monospace small">${esc(sc.name)} ${sc.enable ? badge("ok", "enabled") : badge("neutral", "off")}</div><pre class="rr-json mt-1">${esc(sc.code)}</pre>`).join("")}</details>` : ""}
       <details class="mt-2"><summary class="text-secondary">Raw configuration (Shelly.GetConfig)</summary><pre class="rr-json mt-2">${esc(cfg ? JSON.stringify(cfg, null, 2) : "–")}</pre></details>
     </div>`;
-  const intro = allowConfig
+  const intro = isPending(b.device) ? `Read only, from the backup of ${esc(fmtTime(taken))}. Settings can be changed once the device is approved.`
+    : allowConfig
     ? `From the backup of ${esc(fmtTime(taken))}. „Edit“ collects changes as a draft; nothing is written before you review and confirm them.`
     : `Read only, from the backup of ${esc(fmtTime(taken))}. To change settings here, turn on <a href="#settings">Allow config changes</a> in Settings.`;
   // components on the left, only the selected one in full width on the right
@@ -475,7 +477,7 @@ function devFindings(b) {
     <div class="card">${cardTable(["Pattern", "Expected", "Source"], b.not_applicable.map((n) => `<tr class="text-secondary">
       <td class="font-monospace small">${esc(n.path)}<span class="rr-sub">${esc(n.note)}</span></td><td>${valHtml(n.expected)}</td><td class="small">${ruleSource(n.source)}</td></tr>`).join(""))}
     <div class="card-footer text-secondary small">No device of this model has these settings. They do not count as findings.</div></div>` : "";
-  const applyBtns = (b.profile_assignment || []).filter((p) => p.via === "match" || p.via === "assigned")
+  const applyBtns = isPending(b.device) ? "" : (b.profile_assignment || []).filter((p) => p.via === "match" || p.via === "assigned")
     .map((p) => `<button class="btn btn-sm" type="button" data-apply-prof="${esc(p.name)}">Apply ${esc(p.name)}…</button>`).join(" ");
   return `${deviationsCard(b)}${applyBtns ? `<div class="mt-2 d-flex gap-2 flex-wrap">${applyBtns}</div>` : ""}
     <h3 class="mt-4">Applicable policy rules (${b.rules.length})</h3>${rules}${na}`;
@@ -541,7 +543,7 @@ function devBackups(b) {
       <td>${timeLongHtml(s.taken_at)}${i === 0 ? ` ${badge("ok", "current")}` : ""}</td>
       <td class="font-monospace small">${esc(s.ver || "–")}</td>
       <td class="text-secondary">${timeLongHtml(s.confirmed_at)}</td>
-      <td class="text-end text-nowrap">${i < b.snapshots.length - 1 ? `<button class="btn btn-sm" data-diff="${s.id}" type="button">Changes</button> ` : ""}${i > 0 && allowConfig ? `<button class="btn btn-sm" data-restore="${s.id}" data-when="${esc(fmtTime(s.taken_at))}" type="button" title="Write the configuration of this backup back to the device (preview first)">Restore…</button> ` : ""}<a class="btn btn-sm" href="api/snapshots/${s.id}/download">${ICON.download}JSON</a></td>
+      <td class="text-end text-nowrap">${i < b.snapshots.length - 1 ? `<button class="btn btn-sm" data-diff="${s.id}" type="button">Changes</button> ` : ""}${i > 0 && allowConfig && !isPending(b.device) ? `<button class="btn btn-sm" data-restore="${s.id}" data-when="${esc(fmtTime(s.taken_at))}" type="button" title="Write the configuration of this backup back to the device (preview first)">Restore…</button> ` : ""}<a class="btn btn-sm" href="api/snapshots/${s.id}/download">${ICON.download}JSON</a></td>
     </tr><tr class="d-none" id="diff-${s.id}"><td colspan="4"></td></tr>`).join(""))}</div>`;
 }
 
@@ -549,7 +551,7 @@ function devChanges(b) {
   const entries = b.audit || [];
   if (!entries.length) return `<div class="card"><div class="empty"><p class="empty-title">No changes yet</p>
     <p class="empty-subtitle text-secondary">Renames, firmware updates, restarts and setting changes from RelayRoster appear here.</p></div></div>`;
-  const what = { rename: "Name", firmware: "Firmware", reboot: "Restart", config: "Setting", auth: "Password" };
+  const what = AUDIT_WHAT;
   return `<div class="card">${cardTable(["When", "What", "Change", "Result"], entries.map((a) => {
     // config: detail = "<path>" or "<path> · <hint>", old and new as JSON
     const [path, ...rest] = a.action === "config" ? (a.detail || "").split(" · ") : [null];

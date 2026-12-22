@@ -46,7 +46,13 @@ if __name__ == "__main__":
     fleet = make_fleet(stacks=True)
     cfg = make_settings(tmp, shelly_password="secret-pw")
     app = create_app(cfg, transport=fleet.transport(), autostart=False)
+    cfg.approval_queue = True
     asyncio.run(app.state.collector.run(scan=True))
+    # Approval queue: the fleet is approved, two devices still wait and one is ignored
+    ids = {d["host"]: d["id"] for d in app.state.store.all_devices()}
+    queue = [ids["192.168.10.23"], ids["192.168.10.32"]]
+    app.state.store.set_approval("ignore", [ids["192.168.10.22"]])
+    app.state.store.set_approval("approve", [i for h, i in ids.items() if i not in queue and h != "192.168.10.22"])
     if slow:
         cfg.scan_networks = ["192.168.0.0/16", "10.0.0.0/8"]
         app.state.collector.plan = discovery.plan_targets(cfg.scan_networks, [])

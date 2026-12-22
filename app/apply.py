@@ -332,7 +332,7 @@ class ApplyRunner:
             if dev_id in seen:
                 raise ValueError(f"{dev_id} appears twice")
             seen.add(dev_id)
-            d = store.device(dev_id)
+            d = store.managed(dev_id)
             if not d:
                 raise KeyError(dev_id)
             self.collector.config_plan(dev_id, changes)   # ConfigInvalid before the start, not in the middle of the job
@@ -362,7 +362,7 @@ class ApplyRunner:
             raise RuntimeError("Addresses are being changed, wait until this has finished")
         out: list[Item] = []
         for dev_id in dict.fromkeys(str(i) for i in device_ids or []):
-            d = self.collector.store.device(dev_id)
+            d = self.collector.store.managed(dev_id)
             if not d:
                 raise KeyError(dev_id)
             out.append(Item(device_id=dev_id, name=d.get("name"), host=d["host"], changes={}))

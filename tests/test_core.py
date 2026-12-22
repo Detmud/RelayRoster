@@ -34,6 +34,7 @@ def make_settings(tmp: str, **kw) -> Settings:
     s.scan_timeout_s = 0.5
     s.snapshots_keep = 5
     s.shelly_password = ""
+    s.approval_queue = False      # most tests need a managed fleet right after the scan, see test_approval.py
     for k, v in kw.items():
         setattr(s, k, v)
     return s

@@ -176,12 +176,12 @@ class AddressMover:
                 raise RuntimeError(f"{what} is running, wait until it has finished")
         if not moves:
             raise ValueError("No devices selected")
-        known = {d["id"]: d for d in col.store.devices()}
+        known = {d["id"]: d for d in col.store.all_devices()}
         hosts = {str(d["host"]): d["id"] for d in known.values()}
         items: list[Item] = []
         for mv in moves:
             dev_id, target = str(mv.get("device_id") or ""), str(mv.get("ip") or "").strip()
-            dev = known.get(dev_id)
+            dev = known.get(dev_id) and col.store.managed(dev_id)   # NotApproved while it waits
             if not dev:
                 raise KeyError(dev_id)
             if _ip(target) is None:
@@ -239,7 +239,7 @@ class AddressMover:
     async def _move_one(self, item: Item) -> None:
         col = self.collector
         store = col.store
-        dev = store.device(item.device_id)
+        dev = store.managed(item.device_id)
         if not dev:
             raise AddressError("Device is no longer known to RelayRoster")
         item.old = dev["host"]
@@ -254,7 +254,7 @@ class AddressMover:
             return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
         item.status = "checking"
-        taken = next((d["id"] for d in store.devices() if d["host"] == target and d["id"] != item.device_id), None)
+        taken = next((d["id"] for d in store.all_devices() if d["host"] == target and d["id"] != item.device_id), None)
         if taken:
             raise fail(f"{target} is the address of {taken}")
         policy_data = None

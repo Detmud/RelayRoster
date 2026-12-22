@@ -18,7 +18,7 @@ from .apply import ApplyRunner
 from .firmware import FirmwareUpdater, _starting_update
 from .notify import Notifier
 from .shelly import RpcError, ShellyClient, WriteBlocked, clean_name, content_hash
-from .store import Store, now_iso
+from .store import APPROVED, IGNORED, WAITING, Store, now_iso
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +117,7 @@ class Collector:
         self.address = AddressMover(self)   # static address from the address plan
         self.notifier = Notifier(store, settings, transport=notify_transport)   # ntfy / webhook
         self._unreachable: set[str] = set()   # last read of these devices got no answer (for "offline")
+        self._release_queue()
         # Restart: how often and how long RelayRoster asks until the device answers again
         self.reboot_poll_s = 2.0
         self.reboot_timeout_s = 90.0
@@ -124,7 +125,17 @@ class Collector:
     def settings_changed(self) -> None:
         """After changes in the UI: plan scan targets again, recalculate the wait time with the new interval."""
         self.plan = discovery.plan_targets(self.settings.scan_networks, self.settings.extra_hosts)
+        self._release_queue()
         self._wake.set()
+
+    def _release_queue(self) -> None:
+        """Queue switched off (Settings or environment): nothing may stay behind in it. Ignored stays ignored."""
+        if self.settings.approval_queue:
+            return
+        waiting = [d["id"] for d in self.store.all_devices() if d["approval"] == WAITING]
+        if waiting:
+            self.store.set_approval("approve", waiting, "approval queue switched off")
+            log.info("Approval queue is off, %d waiting devices approved", len(waiting))
 
     def _http(self) -> httpx.AsyncClient:
         limits = httpx.Limits(max_connections=max(8, self.settings.scan_concurrency), max_keepalive_connections=16)
@@ -151,12 +162,12 @@ class Collector:
             st.running, st.last_error = True, None
             st.last_started = now_iso()
             summary = {"scanned": False, "found": 0, "polled": 0, "changed": 0, "errors": 0, "cancelled": False}
-            known = self.store.devices()
+            known = self.store.all_devices()
             results: dict[str, bool] = {}
             completed = False
             try:
                 async with self._http() as http:
-                    if scan or (auto_scan and not self.store.devices()):
+                    if scan or (auto_scan and not known):
                         self._cancel.clear()
                         st.phase, st.done, st.total, st.found = "scan", 0, self.plan.total, 0
                         st.phase_started, st.cancelling = time.monotonic(), False
@@ -179,7 +190,8 @@ class Collector:
                             st.last_scan = now_iso()
                             self.store.set_meta("last_scan", st.last_scan)
 
-                    devices = self.store.devices()
+                    # Waiting devices are read too (the preview needs their configuration), ignored ones are not
+                    devices = [d for d in self.store.all_devices() if d["approval"] != IGNORED]
                     st.phase, st.done, st.total = "poll", 0, len(devices)
                     st.phase_started, st.cancelling = time.monotonic(), False
                     sem = asyncio.Semaphore(8)
@@ -217,8 +229,8 @@ class Collector:
                 ids = {d["id"] for d in known}
                 macs = {d.get("mac") for d in known if d.get("mac")}
                 # same MAC under a new ID (firmware 2.x renames devices) is not a new device
-                new_devices = [d for d in self.store.devices()
-                               if d["id"] not in ids and not (d.get("mac") and d.get("mac") in macs)]
+                new_devices = [d for d in self.store.all_devices()
+                               if d["approval"] != IGNORED and d["id"] not in ids and not (d.get("mac") and d.get("mac") in macs)]
             findings = None
             if notifier.wants("drift"):
                 try:
@@ -227,6 +239,9 @@ class Collector:
                     policy_data = None
                 if policy_data:
                     findings = report.build(self.store, policy_data, self.settings.poll_interval_min)["findings"]
+            # Waiting devices only trigger "new device": no offline message until they are approved
+            managed = {d["id"] for d in self.store.devices()}
+            results = {k: v for k, v in results.items() if k in managed}
             notifier.after_run(results, new_devices, findings)
         except Exception:
             log.exception("Notifications after the sync failed")
@@ -263,7 +278,7 @@ class Collector:
     def _seen(self, host: str, info: dict[str, Any]) -> list[str]:
         """Store a device. If it reports a new ID (same MAC), policy.yaml follows:
         overrides and profile assignments are keyed by ID."""
-        replaced = self.store.device_seen(host, info)
+        replaced = self.store.device_seen(host, info, WAITING if self.settings.approval_queue else APPROVED)
         for old_id in replaced:
             new_id = info["id"]
             log.warning("%s now reports as %s, history taken over", old_id, new_id)
@@ -313,7 +328,7 @@ class Collector:
         (DHCP can swap addresses). Afterwards it reads the whole device again; the new state
         is stored as a snapshot in the backup history. Every attempt is in the audit log.
         """
-        dev = self.store.device(device_id)
+        dev = self.store.managed(device_id)
         if not dev:
             raise KeyError(device_id)
         name = clean_name(new_name)            # ValueError for an invalid name, before any network access
@@ -356,7 +371,7 @@ class Collector:
         when renaming), read again afterwards; confirmed once the device reports auth_en and answers with the
         password. The password itself never appears in the audit log.
         """
-        dev = self.store.device(device_id)
+        dev = self.store.managed(device_id)
         if not dev:
             raise KeyError(device_id)
         password = self.settings.shelly_password
@@ -447,8 +462,8 @@ class Collector:
         (if something changed on the device in the meantime, RelayRoster aborts), one SetConfig per component,
         then read again, snapshot, audit entry per path. An error in one component stops the following ones.
         """
+        dev = self.store.managed(device_id) or {}
         plan = self.config_plan(device_id, changes)
-        dev = self.store.device(device_id) or {}
         rows = {r["path"]: r for r in plan["rows"]}
         if not rows:
             return {"ok": True, "changed": False, "results": [], "restart_required": False}
@@ -534,7 +549,7 @@ class Collector:
         The restart is confirmed as soon as the device answers again and reports a lower uptime.
         Afterwards RelayRoster reads the whole device again. Every attempt is in the audit log.
         """
-        dev = self.store.device(device_id)
+        dev = self.store.managed(device_id)
         if not dev:
             raise KeyError(device_id)
 

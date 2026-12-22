@@ -64,7 +64,8 @@ def _event_line(e: dict[str, Any]) -> str:
     if t == "online":
         return f"{who} at {e.get('host')} answers again"
     if t == "new_device":
-        return f"{who} at {e.get('host')} ({e.get('model') or e.get('app') or 'unknown model'})"
+        return f"{who} at {e.get('host')} ({e.get('model') or e.get('app') or 'unknown model'})" + (
+            ", waiting for approval" if e.get("waiting") else "")
     if t == "drift":
         exp = f", expected {e['expected']}" if e.get("expected") not in (None, "") else ""
         act = f", is {e['actual']}" if e.get("actual") not in (None, "") else ""
@@ -163,7 +164,8 @@ class Notifier:
 
         for d in new_devices:
             events.append({"type": "new_device", "device_id": d["id"], "device_name": d.get("name"),
-                           "host": d.get("host"), "model": d.get("model"), "app": d.get("app"), "gen": d.get("gen")})
+                           "host": d.get("host"), "model": d.get("model"), "app": d.get("app"), "gen": d.get("gen"),
+                           "waiting": d.get("approval") == "waiting"})
 
         seen = st.get("findings")
         if findings is None or not self.wants("drift"):
