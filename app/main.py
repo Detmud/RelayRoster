@@ -376,6 +376,8 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         settings = devicepage.settings_view(
             config, concrete=concrete, depends=peer_depends(policy_data), outliers=devicepage.outlier_map(peer))
         row = next((r for r in rep["devices"] if r["id"] == device_id), {})
+        deviations = devicepage.deviations(dev, findings, peer, concrete, row.get("updates"),
+                                           (row.get("caps") or {}).get("update") is not False)
         raw_dev = dev
         dev = {**dev, "mac": format_mac(dev.get("mac")), **type_fields(dev),
                "updates": row.get("updates"), "stale": row.get("stale"), "has_snapshot": row.get("has_snapshot"),
@@ -386,6 +388,7 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
         return {
             "device": dev,
             "peer": peer,
+            "deviations": deviations,
             "settings": settings,
             "covers": devicepage.cover_view(config, dev.get("status")),
             "planned_name": ((policy_data or {}).get("names") or {}).get(device_id),
@@ -864,7 +867,8 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
     def apply_preview(mode: str = Body(..., embed=True), profile: str | None = Body(None, embed=True),
                       path: str | None = Body(None, embed=True), value: Any = Body(None, embed=True),
                       device_ids: list[str] | None = Body(None, embed=True),
-                      snapshot_id: int | None = Body(None, embed=True)) -> JSONResponse:
+                      snapshot_id: int | None = Body(None, embed=True),
+                      changes: dict[str, Any] | None = Body(None, embed=True)) -> JSONResponse:
         """Preview per device: rows with status and the exact SetConfig calls. Writes nothing."""
         try:
             if mode == "profile":
@@ -879,6 +883,10 @@ def create_app(cfg: Settings | None = None, transport=None, autostart: bool = Tr
                 if isinstance(value, (list, dict)):
                     return JSONResponse({"ok": False, "errors": ["Value must be a single value"]}, status_code=422)
                 plans = applymod.plan_bulk(collector, str(path or ""), value, device_ids)
+            elif mode == "device":
+                if not device_ids or len(device_ids) != 1:
+                    return JSONResponse({"ok": False, "errors": ["Exactly one device is needed"]}, status_code=422)
+                plans = applymod.plan_device(collector, device_ids[0], changes)
             elif mode == "restore":
                 plans = applymod.plan_restore(collector, snapshot_id)
             else:

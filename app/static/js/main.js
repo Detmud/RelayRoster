@@ -161,6 +161,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (addrWasRunning) openAddrJob(); else openAddrDialog(addrOpen.dataset.addrOpen);
       return;
     }
+    const devFix = ev.target.closest("[data-dev-fix]");
+    if (devFix) { fixDeviation(devFix.dataset.devFix); return; }
     const fix = ev.target.closest("[data-fix]");
     if (fix) {
       const ids = fixGroups().get(fix.dataset.fix) || [];

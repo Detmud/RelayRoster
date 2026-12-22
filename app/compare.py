@@ -155,6 +155,32 @@ def describe_when(rules: list[dict[str, Any]], path: str) -> str:
     return " and ".join(parts)
 
 
+def firmware_gap(path: str, values: dict[str, Any], vers: dict[str, str | None],
+                 flats: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """Do devices lack the setting only because of their firmware version?
+
+    True if every device without the setting runs an older version than every device that has it (the setting
+    came with newer firmware), or a newer one (it was removed). If the versions overlap, the firmware does not
+    explain the gap. A missing numbered component (cover:1, bthomesensor:200) depends on hardware or pairing
+    and is never explained by the firmware.
+    Returns {devices, ver, update}: devices without the setting, the closest version that has it, and whether
+    an update brings it.
+    """
+    without = [i for i, v in values.items() if v == MISSING]
+    having = [i for i, v in values.items() if v != MISSING]
+    if not without or not having or any(version_key(vers.get(i)) == (-1,) for i in values):
+        return None
+    comp = path.split(".", 1)[0]
+    if ":" in comp and any(not component_exists(comp, flats[i]) for i in without):
+        return None
+    old, new = [version_key(vers[i]) for i in without], [version_key(vers[i]) for i in having]
+    if max(old) < min(new):
+        return {"devices": without, "ver": min((vers[i] for i in having), key=version_key), "update": True}
+    if min(old) > max(new):
+        return {"devices": without, "ver": max((vers[i] for i in having), key=version_key), "update": False}
+    return None
+
+
 def peer_groups(devices: list[dict[str, Any]], configs: dict[str, dict[str, Any]], ignore: list[str],
                 depends: Iterable[dict[str, Any]] = (),
                 device_ignore: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
@@ -166,6 +192,8 @@ def peer_groups(devices: list[dict[str, Any]], configs: dict[str, dict[str, Any]
     depends: rules from peer_depends. A difference only counts if the setting takes effect on at least one
     device (e.g. cloud.server only with cloud.enable). Otherwise, and for READ_ONLY_PATHS/MANAGED_PATHS,
     it is listed under "hidden" with a reason, so nothing disappears silently.
+    Devices whose firmware does not know a setting (firmware_gap) do not count for it. If the others agree, the
+    path is hidden with the reason "firmware"; otherwise the row carries the gap under "firmware".
     """
     depends = list(depends)
     device_ignore = device_ignore or {}
@@ -181,6 +209,7 @@ def peer_groups(devices: list[dict[str, Any]], configs: dict[str, dict[str, Any]
             d["id"]: {p: v for p, v in flatten(configs[d["id"]]).items() if not matches_any(ignore, p)}
             for d in members
         }
+        vers = {d["id"]: d.get("ver") for d in members}
         diffs: list[dict[str, Any]] = []
         hidden: list[dict[str, Any]] = []
         if len(members) >= 2:
@@ -203,17 +232,25 @@ def peer_groups(devices: list[dict[str, Any]], configs: dict[str, dict[str, Any]
                     hidden.append({"path": path, "values": values, "reason": "no_effect",
                                    "note": f"No effect: needs {describe_when(rules, path)}"})
                     continue
-                counts = Counter(canon(v) for v in values.values())
+                gap = firmware_gap(path, values, vers, flats)
+                counted = {i: v for i, v in values.items() if not gap or i not in gap["devices"]}
+                if gap and len({canon(v) for v in counted.values()}) == 1:
+                    note = (f"Comes with firmware {gap['ver']}" if gap["update"]
+                            else f"No longer exists after firmware {gap['ver']}")
+                    hidden.append({"path": path, "values": values, "reason": "firmware", "note": note, "firmware": gap})
+                    continue
+                counts = Counter(canon(v) for v in counted.values())
                 top, top_n = counts.most_common(1)[0]
                 tie = sum(1 for n in counts.values() if n == top_n) > 1
                 majority = None if tie else json.loads(top)
-                outliers = [dev_id for dev_id, v in values.items() if tie or canon(v) != top]
+                outliers = [dev_id for dev_id, v in counted.items() if tie or canon(v) != top]
                 diffs.append({
                     "path": path,
                     "values": values,
                     "majority": majority,
                     "has_majority": not tie,
                     "outliers": outliers,
+                    **({"firmware": gap} if gap else {}),
                 })
         versions = sorted({d.get("ver") or "?" for d in members}, key=version_key)
         result.append({

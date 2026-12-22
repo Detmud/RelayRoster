@@ -196,7 +196,10 @@ def classify_missing(devices: list[dict[str, Any]], configs: dict[str, dict[str,
                     + (f" to {vers[-1]}" if len(vers) > 1 else "") + ". Update the firmware.")
         else:
             note = f"Present on {len(same)} other {name} with the same or older firmware"
-        keep.append({**f, "note": note})
+        # Every device that has it runs a newer version: the update is the fix, not the setting
+        behind = (vers and dev.get("ver") and all(d.get("ver") for d in same)
+                  and compare.version_key(dev["ver"]) < compare.version_key(vers[0]))
+        keep.append({**f, "note": note, **({"needs_firmware": vers[0]} if behind else {})})
     return keep, sorted(stale.values(), key=lambda e: (e["source"], e["path"])), na
 
 

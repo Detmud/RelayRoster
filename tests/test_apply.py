@@ -51,6 +51,35 @@ def by_host(fleet, dev_id):
     return next(d for d in fleet.devices.values() if d.id == dev_id)
 
 
+def test_fix_all_on_device_page():
+    """All fixable deviations of one device in one preview, written by the usual job."""
+    fleet = make_fleet()
+    cfg = by_host(fleet, PLUS1).config
+    cfg["sys"]["device"]["eco_mode"], cfg["cloud"]["enable"] = True, True
+    text = "baseline:\n  sys.device.eco_mode: false\n  cloud.enable: false\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        _, app = make(tmp, fleet, text, allow_config=True)
+        c = TestClient(app)
+        dv = c.get(f"/api/devices/{PLUS1}").json()["deviations"]
+        changes = {r["path"]: r["fix"]["value"] for r in dv["rows"] if (r["fix"] or {}).get("type") == "setting"}
+        assert changes == {"sys.device.eco_mode": False, "cloud.enable": False}
+        prev = lambda **kw: c.post("/api/apply/preview", json={"mode": "device", **kw}, headers=H)  # noqa: E731
+        plan = prev(device_ids=[PLUS1], changes={**changes, "wifi.sta.ssid": "x", "sys.nope": 1}).json()["devices"][0]
+        assert plan["changes"] == changes, "only settings on the allow list"
+        assert {r["path"]: r["status"] for r in plan["rows"]} == {
+            "sys.device.eco_mode": "change", "cloud.enable": "change", "wifi.sta.ssid": "not_writable",
+            "sys.nope": "unsupported"}
+        assert prev(device_ids=[PLUS1, MINI], changes=changes).status_code == 422
+        assert prev(device_ids=[PLUS1], changes={}).status_code == 422
+        assert prev(device_ids=[PLUS1], changes={"cloud.enable": [1]}).status_code == 422
+        assert prev(device_ids=["nope"], changes=changes).status_code == 404
+        r = c.post("/api/apply", json={"items": [{"device_id": PLUS1, "changes": changes}], "title": "Fix"}, headers=H)
+        assert r.status_code == 202
+        wait_job(c)
+        assert cfg["sys"]["device"]["eco_mode"] is False and cfg["cloud"]["enable"] is False
+        assert c.get(f"/api/devices/{PLUS1}").json()["deviations"]["rows"] == []
+
+
 def test_missing_settings_are_classified():
     """Not every Shelly has every setting: outdated rule, does not apply to the model, older firmware."""
     fleet = make_fleet()

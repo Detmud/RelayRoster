@@ -315,8 +315,130 @@ def peer_view(groups: list[dict[str, Any]], device_id: str) -> dict[str, Any] | 
         diffs = [{**row(r), "majority": r["majority"], "has_majority": r["has_majority"]}
                  for r in g["diffs"] if device_id in r["outliers"]]
         return {"app": g["app"], "profile": g["profile"], "model_name": g["model_name"], "size": len(g["devices"]),
-                "diffs": diffs, "group_diffs": len(g["diffs"])}
+                "diffs": diffs, "group_diffs": len(g["diffs"]),
+                # Settings that others have only because of newer firmware: no deviation of their own
+                "firmware": [{"path": r["path"], "label": setting_label(r["path"]), "ver": r["firmware"]["ver"]}
+                             for r in (*g["diffs"], *g.get("hidden", []))
+                             if (r.get("firmware") or {}).get("update") and device_id in r["firmware"]["devices"]]}
     return None
+
+
+# ---- Deviations: policy findings and peer comparison in one list -----------------------------
+
+NOT_WRITABLE = "RelayRoster does not write this setting. Change it in the device web UI."
+
+
+def _is_scalar(value: Any) -> bool:
+    return value is None or isinstance(value, (bool, int, float, str))
+
+
+def _setting_fix(path: str, actual: Any, target: Any) -> tuple[bool, str | None]:
+    """Can RelayRoster write the target? Otherwise the reason. The preview stays the authority."""
+    if actual == compare.MISSING:
+        return False, "This device does not have this setting."
+    if not writable.is_editable(path):
+        return False, NOT_WRITABLE
+    if not _is_scalar(target):
+        return False, "No single target value. Set it in the Settings tab."
+    return True, None
+
+
+def _firmware_row(device: dict[str, Any], findings: list[dict[str, Any]], missing: list[dict[str, Any]],
+                  updates: dict[str, Any], can_update: bool) -> dict[str, Any]:
+    """One row for everything a firmware update solves: findings about the version and settings it brings."""
+    wanted = [f["expected"] for f in findings] + [m["ver"] for m in missing]
+    channel = next((c for c in ("stable", "beta") if updates.get(c)), None)
+    if not can_update:
+        reason = "This device cannot be updated by RelayRoster."
+    elif not channel:
+        reason = "The device does not offer an update yet."
+    else:
+        reason = None
+    behind = next((f for f in findings if f["path"] == "firmware.peer"), None)
+    first = behind or (findings[0] if findings else None)
+    return {"kind": "firmware", "path": first["path"] if first else "firmware.peer",
+            "label": setting_label(first["path"] if first else "firmware.peer"),
+            "actual": device.get("ver"), "expected": max(wanted, key=compare.version_key),
+            "sources": list(dict.fromkeys(f["source"] for f in findings)) or ["Type"],
+            "note": first["note"] if first else "Older than other devices of the same type",
+            "missing": [{"path": m["path"], "label": m["label"]} for m in missing],
+            "fix": None if reason else {"type": "firmware", "channel": channel, "version": updates[channel]},
+            "reason": reason}
+
+
+def deviations(device: dict[str, Any], findings: list[dict[str, Any]], peer: dict[str, Any] | None,
+               concrete: dict[str, tuple[Any, str]] | None = None, updates: dict[str, Any] | None = None,
+               can_update: bool = True) -> dict[str, Any]:
+    """Everything that is wrong with one device, one row per cause.
+
+    - a setting that violates the policy and differs from its type is one row; the policy sets the target
+    - a device that follows the policy while its type does not has no deviation there
+    - settings that are only missing because of older firmware belong to the firmware row. Without a finding about
+      the firmware they are no deviation and only listed under "unavailable"
+    - every row has either "fix" (setting, firmware or address) or "reason"
+    """
+    concrete, peer_rows = concrete or {}, {r["path"]: r for r in (peer or {}).get("diffs") or []}
+    rows: list[dict[str, Any]] = []
+    fw = [f for f in findings if f["kind"] == "firmware"]
+    fw_missing = {f["path"]: {"path": f["path"], "label": setting_label(f["path"]), "ver": f["needs_firmware"]}
+                  for f in findings if f.get("needs_firmware")}
+    unavailable = {m["path"]: m for m in (peer or {}).get("firmware") or []}
+    if fw or fw_missing:
+        # A policy pattern (cover:*.x) and a concrete path (cover:0.x) name the same setting
+        extra = [m for p, m in unavailable.items() if not any(compare.path_matches(q, p) for q in fw_missing)]
+        rows.append(_firmware_row(device, fw, [*fw_missing.values(), *extra], updates or {}, can_update))
+        unavailable = {}
+
+    for f in findings:
+        if f["kind"] == "firmware" or f.get("needs_firmware"):
+            continue
+        row = {"kind": f["kind"], "path": f["path"], "label": setting_label(f["path"]), "actual": f.get("actual"),
+               "expected": f.get("expected"), "sources": [f["source"]], "note": f.get("note"),
+               "fix": None, "reason": None}
+        if f["kind"] in ("mismatch", "name"):
+            target = f.get("target") if f["kind"] == "mismatch" else f["expected"]
+            if f["kind"] == "mismatch" and not f.get("fixable"):
+                ok, row["reason"] = False, "No single target value. Set it in the Settings tab."
+            else:
+                ok, row["reason"] = _setting_fix(f["path"], f.get("actual"), target)
+            if ok:
+                row["fix"] = {"type": "setting", "value": target}
+            other = peer_rows.pop(f["path"], None)
+            if other:
+                row["sources"].append("Type")
+                if other["has_majority"] and other["majority"] != compare.MISSING \
+                        and not pol.value_ok(f.get("expected") if not ok else target, other["majority"]):
+                    row["peer_majority"] = other["majority"]
+        elif f["kind"] == "missing":
+            row["reason"] = "This device does not have this setting."
+        elif f["kind"] == "network" and f.get("target"):
+            row["fix"] = {"type": "address"}
+        elif f["kind"] == "network":
+            row["reason"] = "No free address to suggest. Check the address blocks in the policy."
+        elif f["kind"] == "security":
+            row["reason"] = "Set a device password in Bulk change."
+        elif f["kind"] == "calibration":
+            row["reason"] = "Only the device can do this."
+        rows.append(row)
+
+    for path, r in peer_rows.items():
+        rule = concrete.get(path)
+        if rule and r["value"] != compare.MISSING and pol.value_ok(rule[0], r["value"]) \
+                and not (r["has_majority"] and pol.value_ok(rule[0], r["majority"])):
+            continue   # this device follows the policy, the others do not: the deviation is theirs
+        row = {"kind": "peer", "path": path, "label": r["label"], "actual": r["value"], "sources": ["Type"],
+               "expected": r["majority"] if r["has_majority"] else None, "has_majority": r["has_majority"],
+               "note": "Differs from its type", "fix": None, "reason": None}
+        if not r["has_majority"]:
+            row["reason"] = "No majority among the devices of this type."
+        elif r["majority"] == compare.MISSING:
+            row["reason"] = "Most devices of this type do not have this setting."
+        else:
+            ok, row["reason"] = _setting_fix(path, r["value"], r["majority"])
+            if ok:
+                row["fix"] = {"type": "setting", "value": r["majority"]}
+        rows.append(row)
+    return {"rows": rows, "unavailable": sorted(unavailable.values(), key=lambda m: m["path"])}
 
 
 def outlier_map(peer: dict[str, Any] | None) -> dict[str, dict[str, Any]]:

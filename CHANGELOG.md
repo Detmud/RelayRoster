@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Device page: the cards "Findings" and "Differs from its type" are now one card **"Deviations"** with one row per
+  cause, also in the Findings tab. "Fix…" writes a single setting and "Fix all" every writable one, both through the
+  usual preview; "Update to …" opens the firmware update, also when the device only offers a beta. Rows that
+  RelayRoster cannot fix say why. The API adds `deviations` to a device and the mode `device` to `/api/apply/preview`
+- Peer comparison: a setting that a device lacks only because of its older firmware (e.g. `sys.rpc_uart.enable`, new
+  in 2.2.2) no longer counts as a difference. It is listed as hidden with the reason and belongs to the firmware
+  deviation on the device page. Rows without buttons say that RelayRoster does not write the setting
+
 ## [1.2.0] - 2026-12-15
 
 - **Notifications via ntfy or webhook** (#11). Settings has a new group "Notifications": an ntfy topic URL (with
