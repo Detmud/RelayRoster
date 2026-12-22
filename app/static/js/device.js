@@ -131,7 +131,7 @@ function renderDeviceHeader() {
 
 function renderDeviceTab() {
   const b = devState.body, d = b.device, tab = devState.tab;
-  const tabs = [["overview", "Overview"], ["settings", "Settings"], ["findings", "Findings", b.findings.length],
+  const tabs = [["overview", "Overview"], ["settings", "Settings"], ["findings", "Findings", b.deviations?.rows.length ?? 0],
     ["backups", "Backups", b.snapshots.length], ["changes", "Changes", (b.audit || []).length]];
   const nav = `<ul class="nav nav-tabs mb-3 rr-scroll-tabs" role="tablist" aria-label="Device sections">${tabs.map(([k, label, n]) =>
     `<li class="nav-item"><a class="nav-link${k === tab ? " active" : ""}" href="${devHref(d.id, k)}" role="tab" aria-selected="${k === tab}"${k === tab ? ` aria-current="page"` : ""}>${label}${n != null ? ` <span class="badge bg-secondary-lt ms-1">${n}</span>` : ""}</a></li>`).join("")}</ul>`;
@@ -182,22 +182,13 @@ function devOverview(b) {
     dgItem("Password", d.auth_en ? badge("ok", "set") : badge("bad", "none")),
     d.last_error ? dgItem("Error", `<span class="text-red">${esc(d.last_error)}</span>`) : "",
   ]);
-  const fs = b.findings.slice(0, 5);
-  const findings = `<div class="card h-100"><div class="card-header"><h3 class="card-title">Findings</h3>
-      <div class="card-actions">${b.findings.length ? badge("warn", b.findings.length) : badge("ok", "none")}</div></div>
-    ${fs.length ? cardTable(["Finding", "Expected", "Actual"], fs.map((f) => `<tr>
-        ${settingCell(f, f.note)}
-        <td>${valHtml(f.expected)}</td><td>${f.kind === "missing" ? `<span class="text-secondary">not present</span>` : valHtml(f.actual)}</td></tr>`).join(""))
-      : `<div class="card-body text-secondary">Matches the policy.</div>`}
-    ${b.findings.length ? `<div class="card-footer"><a href="${devHref(d.id, "findings")}">${b.findings.length > fs.length ? `All ${b.findings.length} findings` : "Findings and policy rules"}</a></div>` : ""}</div>`;
   return `<div class="row row-cards">
       <div class="col-md-6 col-xl-3">${device}</div>
       <div class="col-md-6 col-xl-3">${network}</div>
       <div class="col-md-6 col-xl-3">${status}</div>
       <div class="col-md-6 col-xl-3">${profilesCard(b)}</div>
       ${(b.covers || []).map((c) => `<div class="col-lg-6">${coverCard(c, d)}</div>`).join("")}
-      <div class="col-lg-6">${findings}</div>
-      <div class="col-lg-6">${peerCard(b.peer, d)}</div>
+      <div class="${(b.covers || []).length % 2 ? "col-lg-6" : "col-12"}">${deviationsCard(b, true)}</div>
     </div>`;
 }
 
@@ -264,22 +255,61 @@ function coverCard(c, d) {
     <div class="card-footer"><a href="${devHref(d.id, "settings")}">Cover settings</a></div></div>`;
 }
 
-// "Differs from its type": paths where this device is an outlier in the peer comparison
-function peerCard(p, d) {
-  const head = `<div class="card-header"><h3 class="card-title">Differs from its type</h3>
-    <div class="card-actions">${p && p.size > 1 ? (p.diffs.length ? badge("warn", p.diffs.length) : badge("ok", "uniform")) : ""}</div></div>`;
-  if (!p || p.size < 2) return `<div class="card h-100">${head}<div class="card-body text-secondary">Only device of its type, nothing to compare.</div></div>`;
-  const others = (r) => r.others.map((o) => `${esc(o.name || o.id)}: ${esc(fmtVal(o.value))}`).join("\n");
-  const rows = [
-    ...p.diffs.map((r) => `<tr>
-      ${settingCell(r)}
-      <td class="rr-outlier">${valHtml(r.value)}</td>
-      <td title="${esc(others(r))}">${r.has_majority ? valHtml(r.majority) : `<span class="text-secondary">no majority</span>`}</td></tr>`),
-  ].join("");
-  const key = `${p.app}|${p.profile || ""}`;
-  return `<div class="card h-100">${head}
-    ${rows ? cardTable(["Setting", "This device", "Others"], rows) : `<div class="card-body text-secondary">Same as the other ${p.size - 1} device${p.size === 2 ? "" : "s"} of this type.</div>`}
-    <div class="card-footer"><a href="#peers" data-peer-goto="${esc(key)}">Peer comparison: ${esc(p.model_name || p.app)}${p.profile ? ` · ${esc(p.profile)}` : ""}</a></div></div>`;
+// Everything that is wrong with the device in one list: policy findings and differences from its type, one row
+// per cause (built in app/devicepage.py deviations). Every row has a button or says why there is none
+const settingFixes = (b) => (b.deviations?.rows || []).filter((r) => r.fix?.type === "setting");
+function deviationAction(r, i, d) {
+  if (r.fix?.type === "setting") {
+    return `<button class="btn btn-sm" type="button" data-dev-fix="${i}" title="Write ${esc(fmtVal(r.fix.value))} to ${esc(r.path)} (preview first)">Fix…</button>`;
+  }
+  if (r.fix?.type === "firmware") {
+    return `${fwBtn(`data-fw-open="dev:${esc(d.id)}"`, `Update to ${r.fix.version}${r.fix.channel === "beta" && !/beta/i.test(r.fix.version) ? " (beta)" : ""}`)}${allowFirmware ? "" : `<div>${fwDisabledHint()}</div>`}`;
+  }
+  if (r.fix?.type === "address") {
+    return `<button class="btn btn-sm" type="button" data-addr-open="${esc(d.id)}" title="Give this device the next free address of its block">Move…</button>`;
+  }
+  return `<span class="text-secondary small">${esc(r.reason || "")}</span>`;
+}
+
+function deviationsCard(b, overview = false) {
+  const d = b.device, p = b.peer, dv = b.deviations || { rows: [], unavailable: [] };
+  const n = settingFixes(b).length;
+  const src = (s) => (s === "Type" ? "Type comparison" : s);
+  const rows = dv.rows.map((r, i) => {
+    const more = [r.note,
+      r.peer_majority !== undefined ? `Others of its type: ${fmtVal(r.peer_majority)}` : "",
+      r.missing?.length ? `Not available on ${r.actual || "this firmware"}: ${r.missing.map((m) => m.label).join(", ")}` : ""].filter(Boolean).join(". ");
+    const actual = r.kind === "missing" ? `<span class="text-secondary">not present</span>` : valHtml(r.actual);
+    const want = r.kind === "peer" && !r.has_majority ? `<span class="text-secondary">no majority</span>` : valHtml(r.expected);
+    // The action sits in the first column: a column of its own would be cut off in the half-width card and on phones
+    return `<tr>${settingCell(r, more).replace(/<\/td>$/, `<div class="mt-2">${deviationAction(r, i, d)}</div></td>`)}<td class="rr-outlier">${actual}</td>
+      <td>${want}<div class="text-secondary small">${r.sources.map((s) => (s === "Type" ? src(s) : ruleSource(s))).join(" · ")}</div></td></tr>`;
+  }).join("");
+  const un = dv.unavailable || [];
+  const unText = un.length ? `<div class="card-body py-2 border-top text-secondary small">${un.length === 1 ? "1 setting" : `${un.length} settings`} of other devices of this type
+    ${un.length === 1 ? "does" : "do"} not exist on firmware ${esc(d.ver || "?")} and ${un.length === 1 ? "does" : "do"} not count: ${un.map((m) => `${esc(m.label)} (from ${esc(m.ver)})`).join(", ")}</div>` : "";
+  const peerLink = p && p.size > 1 ? `<a href="#peers" data-peer-goto="${esc(`${p.app}|${p.profile || ""}`)}">Peer comparison: ${esc(p.model_name || p.app)}${p.profile ? ` · ${esc(p.profile)}` : ""}</a>` : "";
+  const links = [overview ? `<a href="${devHref(d.id, "findings")}">Policy rules</a>` : "", peerLink].filter(Boolean);
+  return `<div class="card${overview ? " h-100" : ""}"><div class="card-header"><h3 class="card-title">Deviations ${dv.rows.length ? badge("warn", dv.rows.length) : badge("ok", "none")}</h3>
+      <div class="card-actions">${n ? `<button class="btn btn-sm btn-primary" type="button" data-dev-fix="all" title="Preview, then write ${plural(n, "setting")}">Fix all (${n})…</button>` : ""}</div></div>
+    ${rows ? cardTable(["Finding", "This device", "Should be"], rows)
+      : `<div class="card-body text-secondary">Matches the policy${p && p.size > 1 ? ` and the other ${plural(p.size - 1, "device")} of its type` : ""}.</div>`}${unText}
+    ${links.length ? `<div class="card-footer d-flex gap-3 flex-wrap">${links.join("")}</div>` : ""}</div>`;
+}
+
+// "Fix…" on one row or "Fix all": the usual preview, nothing is written before it is confirmed
+function fixDeviation(which) {
+  const b = devState.body, id = b.device.id;
+  if (which === "all") {
+    const changes = Object.fromEntries(settingFixes(b).map((r) => [r.path, r.fix.value]));
+    openApply({ title: `Fix ${plural(Object.keys(changes).length, "deviation")} on ${b.device.name || id}`, policy: null,
+      request: { mode: "device", device_ids: [id], changes } });
+    return;
+  }
+  const r = b.deviations?.rows[+which];
+  if (r?.fix?.type !== "setting") return;
+  if (r.kind === "peer") usePeerMajority({ path: r.path, majority: r.fix.value }, [id]);
+  else fixAll(r.path, r.fix.value, [id]);
 }
 
 // Value of a field per type: switch as on/off, number with unit, options with possible values in the tooltip
@@ -435,8 +465,6 @@ const ruleSource = (s) => s.startsWith("Profile: ") ? `<a href="${profHref(s.sli
   : s === "Baseline" ? `<a href="#policy/baseline">${esc(s)}</a>` : s === "Override" ? `<a href="#policy/overrides">${esc(s)}</a>` : esc(s);
 
 function devFindings(b) {
-  const findings = b.findings.length ? `<div class="card">${cardTable(["Finding", "Expected", "Actual", "Source"], findingRows(b.findings, true))}</div>`
-    : `<div class="card"><div class="card-body text-secondary">Matches the policy.</div></div>`;
   const rules = b.rules.length ? `<div class="card">${cardTable(["Pattern", "Expected", "Source", ""], b.rules.map((r, i) =>
     `<tr><td class="font-monospace small">${esc(r.path)}</td><td>${valHtml(r.expected)}</td><td class="text-secondary small">${ruleSource(r.source)}</td>
       <td class="text-end"><button class="btn btn-sm" type="button" data-ov-open="${i}">${r.source === "Override" ? "Change" : "Override"}</button></td></tr>
@@ -449,7 +477,7 @@ function devFindings(b) {
     <div class="card-footer text-secondary small">No device of this model has these settings. They do not count as findings.</div></div>` : "";
   const applyBtns = (b.profile_assignment || []).filter((p) => p.via === "match" || p.via === "assigned")
     .map((p) => `<button class="btn btn-sm" type="button" data-apply-prof="${esc(p.name)}">Apply ${esc(p.name)}…</button>`).join(" ");
-  return `${findings}${applyBtns ? `<div class="mt-2 d-flex gap-2 flex-wrap">${applyBtns}</div>` : ""}
+  return `${deviationsCard(b)}${applyBtns ? `<div class="mt-2 d-flex gap-2 flex-wrap">${applyBtns}</div>` : ""}
     <h3 class="mt-4">Applicable policy rules (${b.rules.length})</h3>${rules}${na}`;
 }
 

@@ -53,12 +53,15 @@ if __name__ == "__main__":
         app.state.collector.transport = SlowEmpty(fleet, 0.15)
     # Firmware: two stable updates and one beta offer, short check intervals for the demo
     fleet.devices["192.168.10.41"].stable = "1.7.6"
-    fleet.devices["192.168.10.31"].beta = "2.2.0-beta1"
+    fleet.devices["192.168.10.31"].beta = "2.2.2-beta2"
     app.state.collector.firmware.poll_s = 1.0
     app.state.collector.reboot_poll_s = 1.0   # restart: short check intervals for the demo
     # Peer comparison: cloud off, different servers -> does not count, listed under "hidden"
     for n, host in enumerate(("192.168.10.21", "192.168.10.22", "192.168.10.23")):
         fleet.devices[host].config["cloud"] = {"enable": False, "server": f"shelly-{n + 11}-eu.shelly.cloud:6022/jrpc"}
+    # Older firmware lacks a setting: part of the firmware deviation, not a difference of its own
+    fleet.devices["192.168.10.32"].ver = "2.2.2-beta2"
+    fleet.devices["192.168.10.32"].config["sys"]["rpc_uart"] = {"enable": False}
     # Add one more change, so the backup history shows something
     fleet.devices["192.168.10.31"].config["cover:0"]["power_limit"] = 250
     asyncio.run(app.state.collector.run())

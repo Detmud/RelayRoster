@@ -55,7 +55,9 @@ function openFwDialog(scope) {
   fwSelection = scope === "all" ? all.filter((d) => d.updates?.stable)
     : scope.startsWith("app:") ? all.filter((d) => d.app === scope.slice(4) && d.updates?.stable)
     : all.filter((d) => d.id === scope.slice(4));
-  renderFwSelect("stable");
+  // Device page: the button names a beta when the device offers nothing else
+  const onlyBeta = scope.startsWith("dev:") && fwSelection.some((d) => d.updates?.beta && !d.updates?.stable);
+  renderFwSelect(onlyBeta ? "beta" : "stable");
   $("#fwDlg").showModal();
 }
 

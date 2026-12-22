@@ -339,7 +339,7 @@ function peerHiddenBlock(g, cols) {
     ${settingCell(r, r.note)}
     ${g.devices.map((d) => `<td>${valHtml(r.values[d.id])}</td>`).join("")}</tr>`).join("");
   return `<details class="rr-peer-more border-top">
-      <summary class="card-body py-2 text-secondary small">${hs.length} difference${hs.length === 1 ? "" : "s"} hidden (setting has no effect or cannot be changed)</summary>
+      <summary class="card-body py-2 text-secondary small">${hs.length} difference${hs.length === 1 ? "" : "s"} hidden (setting has no effect, cannot be changed or does not exist on older firmware)</summary>
       <div class="table-responsive"><table class="table table-vcenter card-table rr-hidden">
       <thead><tr><th>Setting</th>${cols}</tr></thead><tbody>${rows}</tbody></table></div>
     </details>`;
@@ -349,7 +349,7 @@ function peerHiddenBlock(g, cols) {
 const peerFixTargets = (r) => r.outliers.filter((id) => r.values[id] !== "__missing__");
 // Buttons per difference: only for settings RelayRoster may write; the preview stays the authority
 function peerFixButtons(g, r, i) {
-  if (!r.editable) return "";
+  if (!r.editable) return `<span class="text-secondary small">Not writable by RelayRoster</span>`;
   const key = `data-peer-key="${esc(peerKey(g))}" data-peer-row="${i}"`;
   const off = allowConfig ? "" : "Turn on “Allow config changes” in Settings.";
   const n = peerFixTargets(r).length;

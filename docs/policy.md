@@ -87,4 +87,6 @@ peer_depends:
 
 A difference only counts if the condition holds on at least one compared device. Read-only values
 (`sys.device.fw_id`, `sys.cfg_rev` …) and values managed by the device (`sys.ui_data`, calibration values) never
-count. Everything hidden is listed below the table.
+count. A setting that devices lack only because of their firmware version does not count for them either: every
+device without it runs an older version than every device that has it (or a newer one, if it was removed).
+Everything hidden is listed below the table.
